@@ -1,0 +1,8 @@
+[Addon]
+Name=Kanade
+Comment=Self-made C++ kana-kanji IME (dictionary-based)
+Category=InputMethod
+Version=@PROJECT_VERSION@
+Library=kanade
+Type=SharedLibrary
+OnDemand=True

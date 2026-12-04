@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# android/app/ を変えるコミットのときだけ、APK が作れることを確認する。
+set -euo pipefail
+if ! git diff --cached --quiet -- android/app; then
+    "$(git rev-parse --show-toplevel)/android/app/test-apk.sh"
+fi

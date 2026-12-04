@@ -1,0 +1,40 @@
+# 依存関係のファイル
+*.d
+
+# コンパイルしたオブジェクトファイル
+*.slo
+*.lo
+*.o
+*.obj
+
+# プリコンパイル済みヘッダ
+*.gch
+*.pch
+
+# コンパイルした共有ライブラリ
+*.so
+*.dylib
+*.dll
+
+# Fortran のモジュールファイル
+*.mod
+*.smod
+
+# コンパイルした静的ライブラリ
+*.lai
+*.la
+*.a
+*.lib
+
+# 実行ファイル
+*.exe
+*.out
+*.app
+
+# 無視するフォルダ
+build
+.ccls-cache
+coverage_report
+
+# 無視するファイル
+coverage.info
