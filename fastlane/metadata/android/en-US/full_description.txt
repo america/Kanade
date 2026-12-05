@@ -1,0 +1,11 @@
+Kanade is a fully offline, open-source Japanese input method (IME) powered by a custom C++ conversion engine.
+
+Features:
+- 12-key Japanese flick keyboard with kana, English, and number/symbol modes
+- Flick preview popup and key-repeat support for delete and cursor navigation
+- Built-in Japanese conversion powered by open-source Mozc dictionary data and SKK-JISYO.L
+- Real-time input suggestions and on-device learning (automatically disabled in password/sensitive fields)
+- No internet permission: works 100% offline with zero telemetry
+
+Requirements:
+- Android 8.0 or later (arm64-v8a)

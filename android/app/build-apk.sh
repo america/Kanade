@@ -2,24 +2,36 @@
 # Kanade Android の APK を、Gradle を使わずに作る。
 # 使い方: android/app/build-apk.sh [出力フォルダ]   (既定は build/android-app)
 # 環境変数: ANDROID_HOME(既定 /opt/android-sdk)
+#           ANDROID_BUILD_TOOLS(既定 $ANDROID_HOME/build-tools/36.0.0)
+#           ANDROID_PLATFORM_JAR(既定 $ANDROID_HOME/platforms/android-36/android.jar)
+#           ANDROID_NDK_HOME(既定 $ANDROID_HOME/ndk/27.2.12479018)
 #           KANADE_KEYSTORE(既定 ~/.android/debug.keystore。パスワードは Android の既定値)
+#           KANADE_UNSIGNED(1 にすると署名せず kanade-unsigned.apk を出力する。F-Droid 向け)
+#           KANADE_VERSION_CODE(既定 2) / KANADE_VERSION_NAME(既定 0.1.1)
 #           KANADE_MOZC_DATA(Mozc データ。既定は XDG_DATA_HOME/kanade/mozc、$HOME/.local/share/kanade/mozc)
 # 端末に入れる: adb install -r <出力フォルダ>/kanade.apk
 #
 # APK の中身: lib/arm64-v8a/libkanade.so(無圧縮)・assets/{SKK-JISYO.L,mozc.bin,id.def,
-# kanade-version.txt}・classes.dex。
+# kanade-version.txt}・classes.dex。設計書 2.1。
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 out="${1:-$root/build/android-app}"
 sdk="${ANDROID_HOME:-/opt/android-sdk}"
-bt="$sdk/build-tools/36.0.0"
-jar="$sdk/platforms/android-36/android.jar"
-ndk="$sdk/ndk/27.2.12479018"
+bt="${ANDROID_BUILD_TOOLS:-$sdk/build-tools/36.0.0}"
+jar="${ANDROID_PLATFORM_JAR:-$sdk/platforms/android-36/android.jar}"
+ndk="${ANDROID_NDK_HOME:-$sdk/ndk/27.2.12479018}"
 keystore="${KANADE_KEYSTORE:-$HOME/.android/debug.keystore}"
+unsigned="${KANADE_UNSIGNED:-0}"
+version_code="${KANADE_VERSION_CODE:-3}"
+version_name="${KANADE_VERSION_NAME:-0.1.2}"
 
-for needed in "$bt/aapt2" "$bt/d8" "$bt/zipalign" "$bt/apksigner" "$jar" "$keystore" "$ndk"; do
+needed_list=("$bt/aapt2" "$bt/d8" "$bt/zipalign" "$jar" "$ndk")
+if [ "$unsigned" != "1" ]; then
+    needed_list+=("$bt/apksigner" "$keystore")
+fi
+for needed in "${needed_list[@]}"; do
     if [ ! -e "$needed" ]; then
         echo "無い: $needed" >&2
         exit 1
@@ -95,7 +107,8 @@ PY
 # ANDROID_PLATFORM は android-24 のままでよい(.so は API 26 以降で動く)。
 "$bt/aapt2" compile --dir "$here/res" -o "$work/res.zip"
 "$bt/aapt2" link -o "$work/unsigned.apk" -I "$jar" --manifest "$here/AndroidManifest.xml" \
-    --min-sdk-version 26 --target-sdk-version 36 --version-code 2 --version-name 0.1.1 \
+    --min-sdk-version 26 --target-sdk-version 36 \
+    --version-code "$version_code" --version-name "$version_name" \
     -A "$work/assets" "$work/res.zip"
 
 # ---- Java と classes.dex ----
@@ -115,6 +128,11 @@ with zipfile.ZipFile(sys.argv[1], "a") as z:
 
 # ---- 整列(4KB 境界)と署名 ----
 "$bt/zipalign" -p 4 "$work/unsigned.apk" "$work/aligned.apk"
-"$bt/apksigner" sign --ks "$keystore" --ks-pass pass:android --key-pass pass:android \
-    --out "$out/kanade.apk" "$work/aligned.apk"
-echo "作成: $out/kanade.apk"
+if [ "$unsigned" = "1" ]; then
+    cp "$work/aligned.apk" "$out/kanade-unsigned.apk"
+    echo "作成: $out/kanade-unsigned.apk"
+else
+    "$bt/apksigner" sign --ks "$keystore" --ks-pass pass:android --key-pass pass:android \
+        --out "$out/kanade.apk" "$work/aligned.apk"
+    echo "作成: $out/kanade.apk"
+fi
