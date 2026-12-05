@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.kanade.ime">
-    <application android:label="Kanade">
+    <application android:label="Kanade" android:icon="@mipmap/ic_launcher">
         <service
             android:name=".KanadeIme"
             android:permission="android.permission.BIND_INPUT_METHOD"

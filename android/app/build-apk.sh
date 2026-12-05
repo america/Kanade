@@ -95,7 +95,7 @@ PY
 # ANDROID_PLATFORM は android-24 のままでよい(.so は API 26 以降で動く)。
 "$bt/aapt2" compile --dir "$here/res" -o "$work/res.zip"
 "$bt/aapt2" link -o "$work/unsigned.apk" -I "$jar" --manifest "$here/AndroidManifest.xml" \
-    --min-sdk-version 26 --target-sdk-version 36 --version-code 1 --version-name 0.1 \
+    --min-sdk-version 26 --target-sdk-version 36 --version-code 2 --version-name 0.1.1 \
     -A "$work/assets" "$work/res.zip"
 
 # ---- Java と classes.dex ----
