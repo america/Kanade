@@ -3,23 +3,22 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
     private let engineQueue = DispatchQueue(label: "dev.kanade.ime.engine")
     private var engineReady = false
-    private var currentPreedit = ""
+    private var currentMode: KanadeMode = .kana
+    private var lastPreedit: String = ""
+    private var lastCursorByte: Int = 0
+    private var showingCandidates: Bool = false
 
+    private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let statusLabel = UILabel()
     private let candidateScroll = UIScrollView()
     private let candidateStack = UIStackView()
-    private let gridStack = UIStackView()
-
-    private let rows: [[(title: String, action: String)]] = [
-        [("あ", "ch:あ"), ("か", "ch:か"), ("さ", "ch:さ"), ("削除", "bs")],
-        [("た", "ch:た"), ("な", "ch:な"), ("は", "ch:は"), ("変換", "space")],
-        [("ま", "ch:ま"), ("や", "ch:や"), ("ら", "ch:ら"), ("確定", "enter")],
-        [("🌐", "next"), ("わ", "ch:わ"), ("、", "ch:、"), ("改行", "ret")],
-    ]
+    private let previewView = FlickPreviewView()
+    private var keyViews: [[FlickKeyView]] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
+        refreshKeyLabels()
         initEngine()
     }
 
@@ -32,22 +31,22 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func setupUI() {
-        view.backgroundColor = UIColor(white: 0.92, alpha: 1.0)
+        view.backgroundColor = UIColor(white: 0.90, alpha: 1.0)
 
         let root = UIStackView()
         root.axis = .vertical
-        root.spacing = 6
+        root.spacing = 5
         root.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(root)
 
         NSLayoutConstraint.activate([
             root.topAnchor.constraint(equalTo: view.topAnchor, constant: 6),
             root.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
-            root.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
-            root.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+            root.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 5),
+            root.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -5),
         ])
 
-        statusLabel.font = .systemFont(ofSize: 13)
+        statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabel
         statusLabel.text = "辞書を読み込み中..."
         root.addArrangedSubview(statusLabel)
@@ -67,29 +66,53 @@ final class KeyboardViewController: UIInputViewController {
         ])
         root.addArrangedSubview(candidateScroll)
 
-        gridStack.axis = .vertical
-        gridStack.distribution = .fillEqually
-        gridStack.spacing = 6
-        for row in rows {
+        let grid = UIStackView()
+        grid.axis = .vertical
+        grid.distribution = .fillEqually
+        grid.spacing = 5
+
+        for r in 0..<4 {
             let rowStack = UIStackView()
             rowStack.axis = .horizontal
             rowStack.distribution = .fillEqually
-            rowStack.spacing = 6
-            rowStack.heightAnchor.constraint(equalToConstant: 48).isActive = true
-            for key in row {
-                let btn = UIButton(type: .system)
-                btn.setTitle(key.title, for: .normal)
-                btn.titleLabel?.font = .systemFont(ofSize: 18, weight: .medium)
-                btn.backgroundColor = .white
-                btn.setTitleColor(.label, for: .normal)
-                btn.layer.cornerRadius = 8
-                btn.accessibilityIdentifier = key.action
-                btn.addTarget(self, action: #selector(handleKeyTap(_:)), for: .touchUpInside)
-                rowStack.addArrangedSubview(btn)
+            rowStack.spacing = 5
+            rowStack.heightAnchor.constraint(equalToConstant: 52).isActive = true
+            var rowKeys: [FlickKeyView] = []
+            for c in 0..<5 {
+                let kv = FlickKeyView(row: r, col: c)
+                let fn = KanadeLayout.funcKeyAt(row: r, col: c)
+                kv.isRepeatable = (fn == .backspace || fn == .left || fn == .right)
+                kv.onFlickCommit = { [weak self] row, col, dir in
+                    self?.handleFlickCommit(row: row, col: col, direction: dir)
+                }
+                kv.onFlickHover = { [weak self] row, col, dir, localCenter in
+                    self?.handleFlickHover(row: row, col: col, direction: dir, localCenter: localCenter)
+                }
+                kv.onFuncTap = { [weak self] row, col in
+                    self?.handleFuncTap(row: row, col: col)
+                }
+                rowStack.addArrangedSubview(kv)
+                rowKeys.append(kv)
             }
-            gridStack.addArrangedSubview(rowStack)
+            keyViews.append(rowKeys)
+            grid.addArrangedSubview(rowStack)
         }
-        root.addArrangedSubview(gridStack)
+        root.addArrangedSubview(grid)
+
+        previewView.isHidden = true
+        view.addSubview(previewView)
+    }
+
+    private func refreshKeyLabels() {
+        for r in 0..<4 {
+            for c in 0..<5 {
+                let label = KanadeLayout.gridLabel(mode: currentMode, row: r, col: c)
+                let keyIdx = KanadeLayout.keyIndexAt(row: r, col: c)
+                let isChar = (keyIdx >= 0 && !label.isEmpty)
+                let isPrimary = (r == 3 && c == 4)
+                keyViews[r][c].configure(text: label, isCharacter: isChar, isPrimary: isPrimary)
+            }
+        }
     }
 
     private func initEngine() {
@@ -108,31 +131,125 @@ final class KeyboardViewController: UIInputViewController {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.engineReady = ok
-                self.statusLabel.text = ok ? "Kanade 準備完了" : "辞書の読み込みに失敗しました"
+                self.statusLabel.text = ok ? "Kanade" : "辞書の読み込みに失敗しました"
             }
         }
     }
 
-    @objc private func handleKeyTap(_ sender: UIButton) {
-        guard let action = sender.accessibilityIdentifier else { return }
-        if action == "next" {
-            advanceToNextInputMode()
+    private func handleFlickHover(row: Int, col: Int, direction: FlickDirection?, localCenter: CGPoint) {
+        guard let dir = direction else {
+            previewView.hide()
             return
         }
-        guard engineReady else { return }
+        let keyIdx = KanadeLayout.keyIndexAt(row: row, col: col)
+        guard keyIdx >= 0 else { return }
+        let kv = keyViews[row][col]
+        let pt = kv.convert(localCenter, to: view)
+        previewView.show(mode: currentMode, keyIndex: keyIdx, active: dir, anchorCenter: pt, in: view.bounds)
+    }
 
-        if action.hasPrefix("ch:") {
-            let ch = String(action.dropFirst(3))
-            let kind: KanadeKeyKind = (ch == "、") ? .punctuation : .letter
+    private func handleFlickCommit(row: Int, col: Int, direction: FlickDirection) {
+        feedback.impactOccurred()
+        let keyIdx = KanadeLayout.keyIndexAt(row: row, col: col)
+        guard keyIdx >= 0,
+              let ch = KanadeLayout.charAt(mode: currentMode, key: keyIdx, direction: direction) else {
+            return
+        }
+
+        if currentMode == .kana {
+            guard engineReady else { return }
+            let kind: KanadeKeyKind = KanadeLayout.isPunctuation(ch) ? .punctuation : .letter
             sendKey(kind: kind, text: ch)
-        } else if action == "bs" {
-            sendKey(kind: .backspace, text: nil)
-        } else if action == "space" {
-            sendKey(kind: .space, text: nil)
-        } else if action == "enter" {
-            sendKey(kind: .enter, text: nil)
-        } else if action == "ret" {
-            textDocumentProxy.insertText("\n")
+        } else {
+            textDocumentProxy.insertText(ch)
+        }
+    }
+
+    private func handleFuncTap(row: Int, col: Int) {
+        feedback.impactOccurred()
+        guard let fn = KanadeLayout.funcKeyAt(row: row, col: col) else { return }
+
+        switch fn {
+        case .globe:
+            advanceToNextInputMode()
+        case .modeSwitch:
+            let nextMode: KanadeMode = (currentMode == .kana) ? .en : .kana
+            switchMode(to: nextMode)
+        case .numSwitch:
+            let nextMode: KanadeMode = (currentMode == .num) ? .en : .num
+            switchMode(to: nextMode)
+        case .caseOrVoicing:
+            handleCaseOrVoicing()
+        case .backspace:
+            if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
+                sendKey(kind: .backspace, text: nil)
+            } else {
+                textDocumentProxy.deleteBackward()
+            }
+        case .left:
+            if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
+                sendKey(kind: .left, text: nil)
+            } else {
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: -1)
+            }
+        case .right:
+            if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
+                sendKey(kind: .right, text: nil)
+            } else {
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: 1)
+            }
+        case .space:
+            if currentMode == .kana && engineReady {
+                sendKey(kind: .space, text: nil)
+            } else {
+                textDocumentProxy.insertText(" ")
+            }
+        case .enter:
+            if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
+                sendKey(kind: .enter, text: nil)
+            } else {
+                textDocumentProxy.insertText("\n")
+            }
+        }
+    }
+
+    private func switchMode(to next: KanadeMode) {
+        if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
+            engineQueue.async { [weak self] in
+                let out = KanadeBridge.processKey(with: .enter, text: nil, digit: -1, keypad: false)
+                DispatchQueue.main.async {
+                    self?.apply(output: out, fallbackKind: .enter)
+                    self?.currentMode = next
+                    self?.refreshKeyLabels()
+                }
+            }
+        } else {
+            currentMode = next
+            refreshKeyLabels()
+        }
+    }
+
+    private func handleCaseOrVoicing() {
+        if currentMode == .kana {
+            guard engineReady, !showingCandidates,
+                  let nextCh = KanadeVoicing.nextCharBeforeCursor(preedit: lastPreedit, cursorByte: lastCursorByte) else {
+                return
+            }
+            engineQueue.async { [weak self] in
+                _ = KanadeBridge.processKey(with: .backspace, text: nil, digit: -1, keypad: false)
+                let out = KanadeBridge.processKey(with: .letter, text: nextCh, digit: -1, keypad: false)
+                DispatchQueue.main.async {
+                    self?.apply(output: out, fallbackKind: .letter)
+                }
+            }
+        } else if currentMode == .en {
+            guard let before = textDocumentProxy.documentContextBeforeInput,
+                  let last = before.last,
+                  let toggled = KanadeLetterCase.toggle(String(last)) else {
+                return
+            }
+            textDocumentProxy.deleteBackward()
+            textDocumentProxy.insertText(toggled)
         }
     }
 
@@ -155,34 +272,54 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
 
-        if !currentPreedit.isEmpty {
-            for _ in 0..<currentPreedit.count {
-                textDocumentProxy.deleteBackward()
-            }
-        }
         if !output.committed.isEmpty {
+            // insertText は現在の markedText を置き換えて確定する
             textDocumentProxy.insertText(output.committed)
         }
-        currentPreedit = output.preedit
-        if !currentPreedit.isEmpty {
-            textDocumentProxy.insertText(currentPreedit)
+
+        lastPreedit = output.preedit
+        lastCursorByte = output.cursorByte
+        showingCandidates = !output.segments.isEmpty
+
+        if !output.preedit.isEmpty {
+            let utf16Loc = utf16Offset(in: output.preedit, utf8ByteOffset: output.cursorByte)
+            textDocumentProxy.setMarkedText(output.preedit, selectedRange: NSRange(location: utf16Loc, length: 0))
+        } else if output.committed.isEmpty {
+            textDocumentProxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+            textDocumentProxy.unmarkText()
         }
 
-        statusLabel.text = currentPreedit.isEmpty ? "Kanade" : "入力中: \(currentPreedit) \(output.positionText)"
-        updateCandidates(candidates: output.candidates, suggestions: output.suggestions)
+        statusLabel.text = output.positionText.isEmpty ? "Kanade" : "Kanade  \(output.positionText)"
+        updateCandidates(candidates: output.candidates,
+                         selectedIndex: output.selectedIndex,
+                         suggestions: output.suggestions)
     }
 
-    private func updateCandidates(candidates: [String], suggestions: [String]) {
+    private func utf16Offset(in s: String, utf8ByteOffset: Int) -> Int {
+        let bytes = Array(s.utf8)
+        let clamped = max(0, min(utf8ByteOffset, bytes.count))
+        guard let prefix = String(bytes: bytes[0..<clamped], encoding: .utf8) else {
+            return s.utf16.count
+        }
+        return prefix.utf16.count
+    }
+
+    private func updateCandidates(candidates: [String], selectedIndex: Int, suggestions: [String]) {
         for v in candidateStack.arrangedSubviews {
             candidateStack.removeArrangedSubview(v)
             v.removeFromSuperview()
         }
         let items = !candidates.isEmpty ? candidates : suggestions
         let isSuggestion = candidates.isEmpty && !suggestions.isEmpty
+        let pageSelected = (!isSuggestion && selectedIndex >= 0) ? (selectedIndex % 9) : -1
+
         for (idx, word) in items.enumerated() {
             let btn = UIButton(type: .system)
             btn.setTitle("  \(word)  ", for: .normal)
-            btn.backgroundColor = .white
+            btn.titleLabel?.font = .systemFont(ofSize: 16, weight: idx == pageSelected ? .bold : .regular)
+            btn.backgroundColor = (idx == pageSelected)
+                ? UIColor(red: 0.70, green: 0.85, blue: 1.0, alpha: 1.0)
+                : .white
             btn.setTitleColor(.label, for: .normal)
             btn.layer.cornerRadius = 6
             btn.tag = idx
@@ -194,6 +331,7 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func handleCandidateTap(_ sender: UIButton) {
         guard engineReady else { return }
+        feedback.impactOccurred()
         let idx = sender.tag
         if sender.accessibilityIdentifier == "sug" {
             engineQueue.async { [weak self] in
@@ -202,14 +340,11 @@ final class KeyboardViewController: UIInputViewController {
                     self?.apply(output: out, fallbackKind: .other)
                 }
             }
-        } else {
-            // 候補ページ内 1〜9 番を数字キー選択で確定
-            if idx < 9 {
-                engineQueue.async { [weak self] in
-                    let out = KanadeBridge.processKey(with: .digit, text: nil, digit: idx + 1, keypad: false)
-                    DispatchQueue.main.async {
-                        self?.apply(output: out, fallbackKind: .digit)
-                    }
+        } else if idx < 9 {
+            engineQueue.async { [weak self] in
+                let out = KanadeBridge.processKey(with: .digit, text: nil, digit: idx + 1, keypad: false)
+                DispatchQueue.main.async {
+                    self?.apply(output: out, fallbackKind: .digit)
                 }
             }
         }
