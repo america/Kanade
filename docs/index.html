@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanade - Android用 日本語キーボード</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    background: #f5f6fa;
+    color: #222;
+    line-height: 1.7;
+  }
+  .wrap {
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 32px 20px 48px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 18px;
+    padding: 28px 22px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.07);
+    text-align: center;
+  }
+  .icon {
+    width: 88px;
+    height: 88px;
+    border-radius: 20px;
+    box-shadow: 0 3px 10px rgba(40,42,119,0.25);
+  }
+  h1 {
+    margin: 14px 0 4px;
+    font-size: 26px;
+  }
+  .sub {
+    margin: 0 0 22px;
+    color: #555;
+    font-size: 15px;
+  }
+  .dl-btn {
+    display: block;
+    width: 100%;
+    padding: 16px 20px;
+    background: #282A77;
+    color: #fff;
+    text-decoration: none;
+    font-size: 18px;
+    font-weight: bold;
+    border-radius: 12px;
+    box-shadow: 0 4px 12px rgba(40,42,119,0.3);
+  }
+  .dl-btn:active { opacity: 0.85; }
+  .meta {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #666;
+  }
+  .points {
+    margin: 22px 0 0;
+    padding: 14px 16px;
+    background: #f0f2f9;
+    border-radius: 12px;
+    text-align: left;
+    font-size: 14px;
+  }
+  .points ul {
+    margin: 0;
+    padding-left: 20px;
+  }
+  .steps {
+    margin-top: 24px;
+    background: #fff;
+    border-radius: 18px;
+    padding: 22px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.07);
+  }
+  .steps h2 {
+    margin: 0 0 14px;
+    font-size: 18px;
+  }
+  .steps ol {
+    margin: 0;
+    padding-left: 22px;
+    font-size: 15px;
+  }
+  .steps li {
+    margin-bottom: 12px;
+  }
+  .note {
+    display: block;
+    margin-top: 4px;
+    font-size: 13px;
+    color: #666;
+  }
+  .footer {
+    margin-top: 20px;
+    text-align: center;
+    font-size: 13px;
+    color: #777;
+  }
+  .footer a { color: #282A77; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <img class="icon" src="icon.png" alt="Kanade">
+    <h1>Kanade</h1>
+    <p class="sub">Android用 日本語フリックキーボード</p>
+    <a class="dl-btn" href="https://github.com/america/Kanade/releases/download/v0.1.1/kanade-v0.1.1-arm64-v8a.apk">
+      ダウンロード（Android用・無料）
+    </a>
+    <div class="meta">バージョン 0.1.1 ／ Android 8.0 以上対応（約25MB）</div>
+    <div class="points">
+      <ul>
+        <li>完全無料・広告なし</li>
+        <li>ネット通信なし（打った文字が外に送られることはありません）</li>
+        <li>合わなければ普通のアプリと同じように削除できます</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="steps">
+    <h2>入れ方（3ステップ）</h2>
+    <ol>
+      <li>
+        上の青いボタンを押してダウンロードし、出てきたファイルを開いてインストールする
+        <span class="note">※初回だけ「不明なアプリのインストールを許可」と出るので、オンにして戻ってください。</span>
+      </li>
+      <li>
+        スマホの「設定」→「システム」→「キーボード」→「画面キーボード」で <strong>Kanade</strong> をオンにする
+        <span class="note">※機種によっては「言語と入力」→「画面キーボード」にあります。</span>
+      </li>
+      <li>
+        文字を打つ画面で、右下のキーボードマーク（または地球儀マーク）から <strong>Kanade</strong> に切り替える
+      </li>
+    </ol>
+  </div>
+
+  <div class="footer">
+    オープンソース公開中：<a href="https://github.com/america/Kanade">GitHub</a>
+  </div>
+</div>
+</body>
+</html>
