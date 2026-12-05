@@ -1,0 +1,61 @@
+name: Build iOS Simulator App
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - 'src/**'
+      - 'include/**'
+      - '.github/workflows/ios.yml'
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch Mozc data and build mozc.bin
+        run: |
+          chmod +x scripts/fetch_mozc_data.sh
+          ./scripts/fetch_mozc_data.sh "$PWD/.mozc-data"
+          c++ -std=c++17 -O2 -I include -o build_mozc_bin \
+            src/build_mozc_bin.cpp src/MozcDataBin.cpp src/BoundaryRules.cpp
+          ./build_mozc_bin "$PWD/.mozc-data"
+          mkdir -p ios/Resources/dict
+          cp data/SKK-JISYO.L ios/Resources/dict/SKK-JISYO.L
+          cp "$PWD/.mozc-data/mozc.bin" ios/Resources/dict/mozc.bin
+          cp "$PWD/.mozc-data/id.def" ios/Resources/dict/id.def
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          cd ios
+          xcodegen generate
+
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild \
+            -project ios/Kanade.xcodeproj \
+            -scheme Kanade \
+            -sdk iphonesimulator \
+            -configuration Release \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package .app for Appetize.io
+        run: |
+          cd build/ios/Build/Products/Release-iphonesimulator
+          zip -r "$GITHUB_WORKSPACE/Kanade-Simulator.zip" Kanade.app
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kanade-Simulator-App
+          path: Kanade-Simulator.zip

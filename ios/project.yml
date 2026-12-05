@@ -1,0 +1,60 @@
+name: Kanade
+options:
+  bundleIdPrefix: dev.kanade.ime
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  Kanade:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    settings:
+      base:
+        INFOPLIST_FILE: App/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kanade.ime.app
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: KanadeKeyboard
+
+  KanadeKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Keyboard
+      - path: Bridge
+      - path: ../src
+        includes:
+          - Dictionary.cpp
+          - ConversionEngine.cpp
+          - LearningStore.cpp
+          - RomajiConverter.cpp
+          - KeyDispatch.cpp
+          - CandidateBuilder.cpp
+          - Okurigana.cpp
+          - MozcData.cpp
+          - SentenceConverter.cpp
+          - BoundaryRules.cpp
+          - ConversionSession.cpp
+          - SegmentedConverter.cpp
+          - Composition.cpp
+          - Suggester.cpp
+          - CandidatePager.cpp
+          - KanadeSession.cpp
+      - path: Resources/dict
+        buildPhase: resources
+        type: folder
+    settings:
+      base:
+        INFOPLIST_FILE: Keyboard/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kanade.ime.app.keyboard
+        SWIFT_OBJC_BRIDGING_HEADER: Keyboard/Kanade-Bridging-Header.h
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/../include
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_CXX_LIBRARY: libc++
+        GCC_OPTIMIZATION_LEVEL: "2"
