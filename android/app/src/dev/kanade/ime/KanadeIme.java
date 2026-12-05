@@ -1,7 +1,8 @@
 package dev.kanade.ime;
 
 import android.app.Dialog;
-import android.graphics.drawable.ColorDrawable;
+import android.content.SharedPreferences;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
@@ -38,51 +39,58 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * かなの 12 キーのフリック入力の画面。打ったかなを C++ のセッションへ nativeProcessKey で送り、
- * KanadeOutput を setComposingText / commitText で入力欄へ反映する。
+ * KanadeOutput を setComposingText / commitText で入力欄へ反映する。設計 4.5。
  */
 public class KanadeIme extends InputMethodService {
     private static final String TAG = "KanadeIme";
 
-    // 1 ページの候補の数(CandidatePager.h)。
+    // 1 ページの候補の数(CandidatePager.h:18)。
     private static final int PAGE_SIZE = 9;
     // 押し続けの繰り返しをしていないとき。
     private static final int NO_REPEAT_KEY = -1;
+    private static final String PREFS_NAME = "kanade_prefs";
+    private static final String PREF_SKIN = "skin_index";
+    private static final int STYLE_CHAR = 0;
+    private static final int STYLE_FUNC = 1;
+    private static final int STYLE_PRIMARY = 2;
 
     private enum State { LOADING, READY, FAILED }
 
     private volatile State state = State.LOADING;
-    // 今の欄がパスワード・秘匿の欄か。
+    // 今の欄がパスワード・秘匿の欄か(3.6・8.)。
     private volatile boolean fieldSensitive;
-    // 欄の切り替えの世代。反映が遅れた結果を捨てるために使う。
+    // 欄の切り替えの世代。反映が遅れた結果を捨てるために使う(3.7)。
     private volatile int fieldGeneration;
-    // 今の欄の指定(EditorInfo.imeOptions)。右下のキーに使う。
+    // 今の欄の指定(EditorInfo.imeOptions)。右下のキーに使う(6.)。
     private volatile int imeOptions;
 
     private HandlerThread engineThread;
-    private Handler engineHandler;  // エンジン用の単一スレッド
+    private Handler engineHandler;  // エンジン用の単一スレッド(3.7)
     private Handler uiHandler;      // メインスレッド
 
-    // エンジンのスレッドだけが読み書きする。
+    // エンジンのスレッドだけが読み書きする(4.5)。
     private int engineMode = InputRules.IDLE;
     private KanadeOutput lastOutput;
 
     // 画面(UI スレッドだけが触る)。
+    private FrameLayout rootView;
+    private int skinIndex;
     private LinearLayout candidatePanel;
     private TextView positionView;
     private HorizontalScrollView candidateScroll;
     private LinearLayout candidateRow;
-    // サジェストの帯(入力中だけ出す。変換の候補の帯とは別)。
+    // サジェストの帯(入力中だけ出す。変換の候補の帯とは別。1.)。
     private LinearLayout suggestPanel;
-    // キーの 4 行を入れる入れ物。モードを切り替えるときは、ここの中身だけを入れ替える。
+    // キーの 4 行を入れる入れ物。モードを切り替えるときは、ここの中身だけを入れ替える(6.3)。
     private LinearLayout keyRows;
 
-    // 今の入力モード(かな/英字/数字)。UI スレッドだけが触る。欄の中では保つ。
+    // 今の入力モード(かな/英字/数字)。UI スレッドだけが触る。欄の中では保つ(6.2)。
     private int inputMode = KeyLayout.KANA;
-    // 最後に利用者が自分で選んだモード。普通の欄に入ったときの最初のモード。
+    // 最後に利用者が自分で選んだモード。普通の欄に入ったときの最初のモード(7.)。
     private int lastUserMode = KeyLayout.KANA;
-    // 今の欄が、数字・電話・メール・URL・パスワードのように、最初のモードを強制する欄か。
+    // 今の欄が、数字・電話・メール・URL・パスワードのように、最初のモードを強制する欄か(7.)。
     private boolean fieldForcesMode;
-    // 前の欄の最初のモード。始め直しのときに、欄の種類が変わったかを見る。
+    // 前の欄の最初のモード。始め直しのときに、欄の種類が変わったかを見る(7.)。
     private int fieldInitialMode = KeyLayout.KANA;
 
     // フリックのプレビュー(十字の 3 × 3 マス。UI スレッドだけが触る)。
@@ -111,6 +119,7 @@ public class KanadeIme extends InputMethodService {
     @Override
     public void onCreate() {
         super.onCreate();
+        skinIndex = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getInt(PREF_SKIN, 0);
         uiHandler = new Handler(Looper.getMainLooper());
         engineThread = new HandlerThread("kanade-engine");
         engineThread.start();
@@ -160,9 +169,26 @@ public class KanadeIme extends InputMethodService {
         return buildKeyboard();
     }
 
-    // 下の帯(ナビゲーションバー)の印を、明るい背景で見える濃い色にする。
+    // 下の帯(ナビゲーションバー)の印を、明るい背景で見える濃い色にする(4.)。
     // InputMethodService.getWindow() は Dialog(SoftInputWindow)を返す。その Window を触る。
     // null のことがあるので、触る前に検査する。
+    private SkinTheme skin() {
+        return SkinTheme.of(skinIndex);
+    }
+
+    private void cycleSkin() {
+        skinIndex = (skinIndex + 1) % SkinTheme.ALL.length;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putInt(PREF_SKIN, skinIndex).apply();
+        if (rootView != null) {
+            rootView.setBackgroundColor(skin().keyboardBg);
+        }
+        if (positionView != null) {
+            positionView.setTextColor(skin().positionText);
+        }
+        applyNavigationAppearance();
+        refreshKeyboard();
+    }
+
     private void applyNavigationAppearance() {
         Dialog dialog = getWindow();
         if (dialog == null) {
@@ -173,47 +199,53 @@ public class KanadeIme extends InputMethodService {
             return;
         }
         final int sdk = Build.VERSION.SDK_INT;
+        final SkinTheme s = skin();
         if (NavigationAppearance.modeFor(sdk) == NavigationAppearance.MODE_CONTROLLER) {
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
+                int flag = s.isLight ? WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0;
                 controller.setSystemBarsAppearance(
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    flag,
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
             }
         } else {
-            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            window.getDecorView().setSystemUiVisibility(
+                s.isLight ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
         }
         if (NavigationAppearance.canTintBar(sdk)) {
-            window.setNavigationBarColor(KeyColors.KEYBOARD_BACKGROUND);
+            window.setNavigationBarColor(s.keyboardBg);
         }
     }
 
     private View messageView(String text) {
+        SkinTheme s = skin();
         TextView view = new TextView(this);
         view.setText(text);
         view.setGravity(Gravity.CENTER);
-        view.setBackgroundColor(KeyColors.KEYBOARD_BACKGROUND);
-        view.setTextColor(KeyColors.KEY_TEXT);
+        view.setBackgroundColor(s.keyboardBg);
+        view.setTextColor(s.keyText);
         return view;
     }
 
-    // ---- 画面の組み立て ----
+    // ---- 画面の組み立て(3.1・3.5・3.7) ----
 
     private View buildKeyboard() {
-        // フリックのプレビューをキーの上に重ねるため、root は FrameLayout。
+        // フリックのプレビューをキーの上に重ねるため、root は FrameLayout(2.3)。
+        SkinTheme s = skin();
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(KeyColors.KEYBOARD_BACKGROUND);
+        rootView = root;
+        root.setBackgroundColor(s.keyboardBg);
         root.setClipChildren(false);
 
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
 
-        // 一番上の段のキーでもプレビューの「上」のマスが収まるよう、上端に余白を置く。
+        // 一番上の段のキーでもプレビューの「上」のマスが収まるよう、上端に余白を置く(2.3)。
         View topSpace = new View(this);
         column.addView(topSpace, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(PreviewMetrics.TOP_SPACE_DP)));
 
-        // 候補の一覧(変換中だけ出す。キーの上に横一列)。
+        // 候補の一覧(変換中だけ出す。キーの上に横一列。3.5)。
         candidatePanel = new LinearLayout(this);
         candidatePanel.setOrientation(LinearLayout.VERTICAL);
         candidatePanel.setVisibility(View.GONE);
@@ -221,7 +253,7 @@ public class KanadeIme extends InputMethodService {
         positionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         positionView.setGravity(Gravity.CENTER_VERTICAL);
         positionView.setPadding(dp(8), 0, dp(8), 0);
-        positionView.setTextColor(KeyColors.POSITION_TEXT);
+        positionView.setTextColor(s.positionText);
         candidatePanel.addView(positionView, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         candidateScroll = new HorizontalScrollView(this);
@@ -236,7 +268,7 @@ public class KanadeIme extends InputMethodService {
         column.addView(candidatePanel, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // サジェストの帯(入力中だけ出す。変換の候補の帯とは別の帯)。
+        // サジェストの帯(入力中だけ出す。変換の候補の帯とは別の帯。1.)。
         suggestPanel = new LinearLayout(this);
         suggestPanel.setOrientation(LinearLayout.HORIZONTAL);
         suggestPanel.setPadding(dp(4), dp(2), dp(4), dp(2));
@@ -248,7 +280,7 @@ public class KanadeIme extends InputMethodService {
         keyRows.setOrientation(LinearLayout.VERTICAL);
         column.addView(keyRows, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        // 読み込み中・失敗の間は、キー行の場所にそのメッセージを出す。
+        // 読み込み中・失敗の間は、キー行の場所にそのメッセージを出す(5.)。
         fillKeyRowsOrMessage();
 
         root.addView(column, new FrameLayout.LayoutParams(
@@ -261,7 +293,7 @@ public class KanadeIme extends InputMethodService {
         root.addView(flickPreview, new FrameLayout.LayoutParams(
             previewSize, previewSize));
 
-        // 画面の下の帯(ナビゲーションバー)と重ならないように、インセットぶん下に余白を足す。
+        // 画面の下の帯(ナビゲーションバー)と重ならないように、インセットぶん下に余白を足す(D-7)。
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             int bottom;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -276,8 +308,8 @@ public class KanadeIme extends InputMethodService {
         return root;
     }
 
-    // キーの 4 行を作る。inputMode に合わせた表示と配線にする。
-    // state が READY のときだけ並べる。読み込み中と失敗の間は、メッセージのままにする。
+    // キーの 4 行を作る。inputMode に合わせた表示と配線にする(9.3)。
+    // state が READY のときだけ並べる。読み込み中と失敗の間は、メッセージのままにする(5.)。
     private void fillKeyRowsOrMessage() {
         if (keyRows == null) {
             return;
@@ -304,7 +336,7 @@ public class KanadeIme extends InputMethodService {
             rowLayout.setOrientation(LinearLayout.HORIZONTAL);
             for (int col = 0; col < 5; col++) {
                 String label = KeyLayout.gridLabel(inputMode, row, col);
-                // 右下のキーは、入力欄の指定(EditorInfo.imeOptions)に合わせて表示を変える。
+                // 右下のキーは、入力欄の指定(EditorInfo.imeOptions)に合わせて表示を変える(6.)。
                 if (KeyLayout.functionKeyKind(row, col) == KeyLayout.FUNC_ENTER) {
                     String actionLabel = EditorAction.actionLabel(imeOptions);
                     if (actionLabel != null) {
@@ -313,23 +345,28 @@ public class KanadeIme extends InputMethodService {
                 }
                 int keyIndex = KeyLayout.keyIndexAt(row, col);
                 View cell;
-                if (KeyLayout.isModeSwitchKey(row, col)) {
-                    // かなと英字の切り替えキー。機能キーより先に判定する。
-                    Button button = keyButton(label, 14);
+                if (row == 0 && col == 0) {
+                    // 左上(空き位置)にスキン切り替えボタンを置く。
+                    Button button = keyButton("🎨", 16, STYLE_FUNC);
+                    onClickWithHaptic(button, this::cycleSkin);
+                    cell = button;
+                } else if (KeyLayout.isModeSwitchKey(row, col)) {
+                    // かなと英字の切り替えキー。機能キーより先に判定する(9.3)。
+                    Button button = keyButton(label, 14, STYLE_FUNC);
                     onClickWithHaptic(button, this::onModeSwitchKey);
                     cell = button;
                 } else if (KeyLayout.isNumberSwitchKey(row, col)) {
-                    // 数字の切り替えキー(3 行目の左端)。
-                    Button button = keyButton(label, 14);
+                    // 数字の切り替えキー(3 行 0 列)。
+                    Button button = keyButton(label, 14, STYLE_FUNC);
                     onClickWithHaptic(button, this::onNumberSwitchKey);
                     cell = button;
                 } else if (label == null || label.isEmpty()) {
-                    // 空きは、何も表示せず、押しても何も起きない。英字の「あ」の位置も空き。
+                    // 空きは、何も表示せず、押しても何も起きない(3.1)。英字の「あ」の位置も空き(4.2)。
                     // 数字のモードの「小」の位置も空き。isCaseKey より先に見る。
                     cell = new View(this);
                 } else if (KeyLayout.isCaseKey(row, col)) {
                     // かなでは「゛゜小」(濁点・半濁点・小文字)、英字では「a⇄A」(大小の切り替え)。
-                    Button button = keyButton(label, 16);
+                    Button button = keyButton(label, 16, STYLE_FUNC);
                     if (inputMode == KeyLayout.EN) {
                         onClickWithHaptic(button, this::onCaseToggle);
                     } else {
@@ -339,13 +376,15 @@ public class KanadeIme extends InputMethodService {
                 } else if (keyIndex >= 0) {
                     cell = makeCharacterButton(keyIndex, label);
                 } else {
-                    final int keyKind = nativeKeyFor(KeyLayout.functionKeyKind(row, col));
+                    final int funcKind = KeyLayout.functionKeyKind(row, col);
+                    final int keyKind = nativeKeyFor(funcKind);
                     if (keyKind < 0) {
                         cell = new View(this);
                     } else {
-                        Button button = keyButton(label, 14);
+                        int style = (funcKind == KeyLayout.FUNC_ENTER) ? STYLE_PRIMARY : STYLE_FUNC;
+                        Button button = keyButton(label, 14, style);
                         if (isRepeatKey(keyKind)) {
-                            // 削除・←・→ は押している間繰り返す。
+                            // 削除・←・→ は押している間繰り返す(2.5)。
                             button.setOnTouchListener((view, event) -> {
                                 switch (event.getActionMasked()) {
                                     case MotionEvent.ACTION_DOWN:
@@ -365,20 +404,23 @@ public class KanadeIme extends InputMethodService {
                                 }
                             });
                         } else {
-                            // 空白(変換)と確定(改行)は 1 回だけ。
+                            // 空白(変換)と確定(改行)は 1 回だけ(1.2)。
                             onClickWithHaptic(button, () -> onFunctionKey(keyKind));
                         }
                         cell = button;
                     }
                 }
-                rowLayout.addView(cell, new LinearLayout.LayoutParams(0, keyHeight, 1f));
+                LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(0, keyHeight, 1f);
+                int m = dp(2);
+                cellParams.setMargins(m, m, m, m);
+                rowLayout.addView(cell, cellParams);
             }
             keyRows.addView(rowLayout, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, keyHeight));
         }
     }
 
-    // クリックで動くキーの触覚。押したときに返す。文字のキーは ACTION_DOWN で返す。
+    // クリックで動くキーの触覚(3.)。押したときに返す。文字のキーは ACTION_DOWN で返す。
     private void onClickWithHaptic(View view, Runnable action) {
         view.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -386,7 +428,7 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
-    // inputMode に合わせて、キーの 4 行だけを入れ替える(root は作り直さない)。
+    // inputMode に合わせて、キーの 4 行だけを入れ替える(root は作り直さない。6.3)。
     private void refreshKeyboard() {
         stopRepeat();
         hideFlickPreview();
@@ -416,7 +458,7 @@ public class KanadeIme extends InputMethodService {
         return preview;
     }
 
-    // 指を置いている間、押したキーの中央と上下左右の文字を出す。
+    // 指を置いている間、押したキーの中央と上下左右の文字を出す(2.3)。
     private void showFlickPreview(int keyIndex, View key) {
         if (flickPreview == null || previewCells == null) {
             return;
@@ -452,7 +494,12 @@ public class KanadeIme extends InputMethodService {
             return;
         }
         cell.setText(text);
-        cell.setBackgroundColor(KeyColors.PREVIEW_BACKGROUND);
+        SkinTheme s = skin();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(s.previewBg);
+        bg.setCornerRadius(dp(8));
+        cell.setBackground(bg);
+        cell.setTextColor(s.previewText);
     }
 
     private void hideFlickPreview() {
@@ -461,7 +508,7 @@ public class KanadeIme extends InputMethodService {
         }
     }
 
-    // 押している間繰り返すのは、削除・←・→ の 3 キーだけ。
+    // 押している間繰り返すのは、削除・←・→ の 3 キーだけ(2.5)。
     private boolean isRepeatKey(int keyKind) {
         return keyKind == KanadeJni.KEY_BACKSPACE
             || keyKind == KanadeJni.KEY_LEFT
@@ -481,30 +528,52 @@ public class KanadeIme extends InputMethodService {
         repeatCount = 0;
     }
 
-    private Button keyButton(String label, float textSize) {
+    private Button keyButton(String label, float textSize, int style) {
+        SkinTheme s = skin();
         Button button = new Button(this);
         button.setText(label);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize);
-        button.setTextColor(KeyColors.KEY_TEXT);
+        int normalBg;
+        int textColor;
+        if (style == STYLE_PRIMARY) {
+            normalBg = s.accentBg;
+            textColor = s.accentText;
+        } else if (style == STYLE_FUNC) {
+            normalBg = s.funcBg;
+            textColor = s.funcText;
+        } else {
+            normalBg = s.keyBg;
+            textColor = s.keyText;
+        }
+        button.setTextColor(textColor);
         button.setAllCaps(false);
         button.setSingleLine(false);
         button.setPadding(0, 0, 0, 0);
         button.setMinimumWidth(0);
         button.setMinimumHeight(0);
-        // 押した顔(押している間の背景)を残すため、単色ではなく状態ごとの背景にする。
+        float radius = dp(8);
+        int stroke = dp(1);
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(normalBg);
+        normal.setCornerRadius(radius);
+        if (style != STYLE_PRIMARY) {
+            normal.setStroke(stroke, s.keyBorder);
+        }
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setColor(s.keyPressedBg);
+        pressed.setCornerRadius(radius);
         StateListDrawable background = new StateListDrawable();
-        background.addState(new int[] {android.R.attr.state_pressed},
-            new ColorDrawable(KeyColors.KEY_BACKGROUND_PRESSED));
-        background.addState(new int[] {}, new ColorDrawable(KeyColors.KEY_BACKGROUND));
+        background.addState(new int[] {android.R.attr.state_pressed}, pressed);
+        background.addState(new int[] {}, normal);
         button.setBackground(background);
         return button;
     }
 
     private Button makeCharacterButton(final int keyIndex, String label) {
-        Button button = keyButton(label, 20);
+        Button button = keyButton(label, 20, STYLE_CHAR);
         final float[] downX = new float[1];
         final float[] downY = new float[1];
-        final int threshold = dp(20);  // フリックと判定する距離
+        final int threshold = dp(20);  // 実機で整える(4.2)
         button.setOnTouchListener((view, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -532,7 +601,7 @@ public class KanadeIme extends InputMethodService {
         return button;
     }
 
-    // 画面の位置で決まる機能キーの役割(KeyLayout.FUNC_*)を、KanadeJni の KEY_* に写す。
+    // 画面の位置で決まる機能キーの役割(KeyLayout.FUNC_*)を、KanadeJni の KEY_* に写す(4.3・7)。
     private static int nativeKeyFor(int func) {
         switch (func) {
             case KeyLayout.FUNC_BACKSPACE:
@@ -550,11 +619,11 @@ public class KanadeIme extends InputMethodService {
         }
     }
 
-    // ---- キーの処理(UI スレッド → エンジンの単一スレッド) ----
+    // ---- キーの処理(UI スレッド → エンジンの単一スレッド。4.5) ----
 
     private void onCharacterKey(int keyIndex, int direction) {
         if (inputMode == KeyLayout.EN || inputMode == KeyLayout.NUM) {
-            // 英字と数字・記号は C++ のセッションへ送らず、入力欄へそのまま確定する。
+            // 英字と数字・記号は C++ のセッションへ送らず、入力欄へそのまま確定する(指示 3)。
             String text = KeyLayout.charAt(inputMode, keyIndex, direction);
             if (text != null && !text.isEmpty()) {
                 commitDirect(text);
@@ -565,7 +634,7 @@ public class KanadeIme extends InputMethodService {
         if (text == null || text.isEmpty()) {
             return;
         }
-        // かな・ー は Letter、句読点は Punctuation。どちらも keypad = false で送る。
+        // かな・ー は Letter、句読点は Punctuation。どちらも keypad = false で送る(3.2)。
         final int keyKind =
             KeyLayout.isPunctuation(text) ? KanadeJni.KEY_PUNCTUATION : KanadeJni.KEY_LETTER;
         postProcessKey(keyKind, text, 0, false);
@@ -577,7 +646,7 @@ public class KanadeIme extends InputMethodService {
             if (state != State.READY || generation != fieldGeneration) {
                 return;
             }
-            // 入力中のときだけ働く。直前の文字は、最後の結果から決める。
+            // 入力中のときだけ働く。直前の文字は、最後の結果から決める(3.3・D-14)。
             if (engineMode != InputRules.COMPOSING || lastOutput == null) {
                 return;
             }
@@ -586,7 +655,7 @@ public class KanadeIme extends InputMethodService {
                 return;
             }
             try {
-                // カーソル直前の 1 文字の差し替えは、Backspace → Letter の 2 回で行う。
+                // カーソル直前の 1 文字の差し替えは、Backspace → Letter の 2 回で行う(D-1)。
                 // 同じ 1 つの処理の中で続けて呼び、画面には 2 回目の結果だけを反映する。
                 KanadeJni.nativeSetSensitive(fieldSensitive);
                 KanadeJni.nativeProcessKey(KanadeJni.KEY_BACKSPACE, "", 0, false);
@@ -603,7 +672,7 @@ public class KanadeIme extends InputMethodService {
     private void onFunctionKey(final int keyKind) {
         if ((inputMode == KeyLayout.EN || inputMode == KeyLayout.NUM)
                 && keyKind == KanadeJni.KEY_SPACE) {
-            // 英字・数字のモードの空白は、半角の空白を 1 つだけ入れる。
+            // 英字・数字のモードの空白は、半角の空白を 1 つだけ入れる(7)。
             commitDirect(" ");
             return;
         }
@@ -613,8 +682,8 @@ public class KanadeIme extends InputMethodService {
                 return;
             }
             if (engineMode == InputRules.IDLE) {
-                // 入力なしの機能キーは、入力欄へそのまま送る。
-                // 右下のキーに入力欄の動作(検索・送信など)があれば、それを実行する。
+                // 入力なしの機能キーは、入力欄へそのまま送る(D-4)。
+                // 右下のキーに入力欄の動作(検索・送信など)があれば、それを実行する(6.)。
                 final int action =
                     keyKind == KanadeJni.KEY_ENTER ? EditorAction.editorAction(imeOptions) : -1;
                 uiHandler.post(() -> {
@@ -643,9 +712,9 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
-    // ---- かな・英字・数字のモードの切り替えと、英字・数字の入力 ----
+    // ---- かな・英字・数字のモードの切り替えと、英字・数字の入力(6・7) ----
 
-    // 一番下の切り替えキー(4 行目の左端)。かな→英字、それ以外(英字・数字)→かな。
+    // 一番下の切り替えキー(4 行 0 列)。かな→英字、それ以外(英字・数字)→かな。
     private void onModeSwitchKey() {
         if (inputMode == KeyLayout.KANA) {
             switchToMode(KeyLayout.EN);
@@ -654,7 +723,7 @@ public class KanadeIme extends InputMethodService {
         }
     }
 
-    // 数字の切り替えキー(3 行目の左端)。かな・英字→数字、数字→英字。
+    // 数字の切り替えキー(3 行 0 列)。かな・英字→数字、数字→英字。
     private void onNumberSwitchKey() {
         if (inputMode == KeyLayout.NUM) {
             switchToMode(KeyLayout.EN);
@@ -663,17 +732,17 @@ public class KanadeIme extends InputMethodService {
         }
     }
 
-    // 画面を切り替えてから、かなの打ちかけ・候補があれば確定する。
+    // 画面を切り替えてから、かなの打ちかけ・候補があれば確定する(6.2)。
     // 確定は engineHandler に投げるだけなので、続けて打ったキーとの順番は engineHandler の列で保たれる。
     private void switchToMode(int next) {
         inputMode = next;
-        // 普通の欄でキーで切り替えたときだけ、最後に自分で選んだモードを変える。
+        // 普通の欄でキーで切り替えたときだけ、最後に自分で選んだモードを変える(7.)。
         // 数字・電話・メール・URL・パスワードの欄では変えない(普通の欄に戻ったら元に戻る)。
         if (!fieldForcesMode) {
             lastUserMode = next;
         }
         refreshKeyboard();
-        confirmKanaBeforeSwitching();   // engineMode が IDLE なら何もしない
+        confirmKanaBeforeSwitching();   // engineMode が IDLE なら何もしない(既存のまま)
     }
 
     // かなの打ちかけ・候補があれば、KEY_ENTER で確定する(KeyDispatch の確定と同じ)。
@@ -697,7 +766,7 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
-    // 欄への操作を、かなのキーと同じ順(UI スレッド → engineHandler → uiHandler)で通す。
+    // 欄への操作を、かなのキーと同じ順(UI スレッド → engineHandler → uiHandler)で通す(6.1)。
     private void postToField(final Runnable action) {
         final int generation = fieldGeneration;
         engineHandler.post(() -> {
@@ -712,7 +781,7 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
-    // 英字・数字・記号と半角の空白を、入力欄へそのまま確定する。
+    // 英字・数字・記号と半角の空白を、入力欄へそのまま確定する(7)。
     private void commitDirect(final String text) {
         postToField(() -> {
             InputConnection connection = getCurrentInputConnection();
@@ -722,7 +791,7 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
-    // a⇄A。カーソル直前の英字 1 文字の大小を入れ替える。
+    // a⇄A。カーソル直前の英字 1 文字の大小を入れ替える(5・8.2)。
     private void onCaseToggle() {
         postToField(() -> {
             InputConnection connection = getCurrentInputConnection();
@@ -755,12 +824,12 @@ public class KanadeIme extends InputMethodService {
             if (state != State.READY || generation != fieldGeneration) {
                 return;
             }
-            // 変換中でなければ捨てる(入力なしの Digit は文字を足してしまう)。
+            // 変換中でなければ捨てる(入力なしの Digit は文字を足してしまう。3.5・4.5)。
             if (engineMode != InputRules.CANDIDATES) {
                 return;
             }
             try {
-                // 一覧は今のページの候補。i 番目は Digit = i + 1 で指す。
+                // 一覧の i 番目は、全体の添字 i。Digit = i + 1 で正確に指せる(D-6)。
                 KanadeJni.nativeSetSensitive(fieldSensitive);
                 KanadeOutput out =
                     KanadeJni.nativeProcessKey(KanadeJni.KEY_DIGIT, "", listIndex + 1, false);
@@ -772,7 +841,7 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
-    // サジェストの帯の候補をタップした。その候補を確定して、学習に記録する。
+    // サジェストの帯の候補をタップした。その候補を確定して、学習に記録する(1.)。
     private void onSuggestionTap(final int index) {
         final int generation = fieldGeneration;
         engineHandler.post(() -> {
@@ -806,7 +875,7 @@ public class KanadeIme extends InputMethodService {
                 return;
             }
             try {
-                // キーを処理するたびに、覚えた値で掛ける。
+                // キーを処理するたびに、覚えた値で掛ける(3.6・D-12)。
                 KanadeJni.nativeSetSensitive(fieldSensitive);
                 KanadeOutput out = KanadeJni.nativeProcessKey(keyKind, text, digit, keypad);
                 remember(out);
@@ -826,11 +895,11 @@ public class KanadeIme extends InputMethodService {
         lastOutput = out;
     }
 
-    // ---- 結果の反映(UI スレッド) ----
+    // ---- 結果の反映(UI スレッド。3.4・3.5) ----
 
     private void applyOutput(KanadeOutput out, int generation) {
         if (out == null || generation != fieldGeneration) {
-            // 反映する前に欄が切り替わっていたら、その結果は捨てる。
+            // 反映する前に欄が切り替わっていたら、その結果は捨てる(3.7)。
             return;
         }
         InputConnection connection = getCurrentInputConnection();
@@ -840,17 +909,17 @@ public class KanadeIme extends InputMethodService {
         final boolean committed = out.committed != null && !out.committed.isEmpty();
         final String preedit = out.preedit == null ? "" : out.preedit;
         final int mode = InputRules.modeOf(out.segments, out.preedit);
-        // 確定と打ちかけの反映を 1 つにまとめる。
+        // 確定と打ちかけの反映を 1 つにまとめる(2.4)。
         connection.beginBatchEdit();
         try {
             if (committed) {
                 connection.commitText(out.committed, 1);
             }
             if (out.consumed) {
-                // preedit が空でも必ず呼ぶ(削除で最後の 1 文字を消したとき、下線を消すため)。
+                // preedit が空でも必ず呼ぶ(削除で最後の 1 文字を消したとき、下線を消すため。3.4)。
                 SpannableString text = new SpannableString(preedit);
                 if (text.length() > 0) {
-                    // SpannableString を渡すと既定の下線が付かないので、明示的に掛ける。
+                    // SpannableString を渡すと既定の下線が付かないので、明示的に掛ける(2.4)。
                     text.setSpan(new UnderlineSpan(), 0, text.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
@@ -862,7 +931,7 @@ public class KanadeIme extends InputMethodService {
                             range[0], range[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                 } else if (mode == InputRules.COMPOSING) {
-                    // この画面が送る文字はすべて 3 バイトなので、文字位置 = cursorByte / 3。
+                    // この画面が送る文字はすべて 3 バイトなので、文字位置 = cursorByte / 3(D-5)。
                     int position = out.cursorByte / 3;
                     if (position >= 0 && position < text.length()) {
                         text.setSpan(new BackgroundColorSpan(KeyColors.CURSOR),
@@ -902,15 +971,19 @@ public class KanadeIme extends InputMethodService {
             button.setAllCaps(false);
             button.setSingleLine(true);
             button.setPadding(dp(8), dp(4), dp(8), dp(4));
-            button.setBackgroundColor(i == selected
-                ? KeyColors.CANDIDATE_SELECTED_BACKGROUND : KeyColors.CANDIDATE_BACKGROUND);
-            button.setTextColor(i == selected
-                ? KeyColors.CANDIDATE_SELECTED_TEXT : KeyColors.CANDIDATE_TEXT);
+            SkinTheme s = skin();
+            GradientDrawable cbg = new GradientDrawable();
+            cbg.setColor(i == selected ? s.accentBg : s.candidateBg);
+            cbg.setCornerRadius(dp(6));
+            button.setBackground(cbg);
+            button.setTextColor(i == selected ? s.accentText : s.candidateText);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cp.setMargins(dp(2), dp(2), dp(2), dp(2));
             button.setOnClickListener(view -> onCandidateTap(listIndex));
-            candidateRow.addView(button, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            candidateRow.addView(button, cp);
         }
-        // 選んでいる候補が見える位置まで、自動でスクロールする。
+        // 選んでいる候補が見える位置まで、自動でスクロールする(3.5)。
         candidateScroll.post(() -> {
             if (selected >= 0 && selected < candidateRow.getChildCount()) {
                 View child = candidateRow.getChildAt(selected);
@@ -929,7 +1002,7 @@ public class KanadeIme extends InputMethodService {
         }
     }
 
-    // サジェストの帯を更新する。空・変換中・入力なしなら消す。
+    // サジェストの帯を更新する(1.)。空・変換中・入力なしなら消す。
     private void updateSuggestions(KanadeOutput out) {
         if (suggestPanel == null) {
             return;
@@ -949,11 +1022,17 @@ public class KanadeIme extends InputMethodService {
             button.setAllCaps(false);
             button.setSingleLine(true);
             button.setPadding(dp(8), dp(4), dp(8), dp(4));
-            button.setBackgroundColor(KeyColors.CANDIDATE_BACKGROUND);
-            button.setTextColor(KeyColors.CANDIDATE_TEXT);
+            SkinTheme s = skin();
+            GradientDrawable sbg = new GradientDrawable();
+            sbg.setColor(s.candidateBg);
+            sbg.setCornerRadius(dp(6));
+            button.setBackground(sbg);
+            button.setTextColor(s.candidateText);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            sp.setMargins(dp(2), dp(2), dp(2), dp(2));
             button.setOnClickListener(view -> onSuggestionTap(index));
-            suggestPanel.addView(button, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            suggestPanel.addView(button, sp);
         }
     }
 
@@ -965,7 +1044,7 @@ public class KanadeIme extends InputMethodService {
         suggestPanel.removeAllViews();
     }
 
-    // 入力なしの機能キーを、入力欄へそのまま効かせる。
+    // 入力なしの機能キーを、入力欄へそのまま効かせる(D-4)。
     private void sendKeyToField(int keyKind) {
         int code;
         switch (keyKind) {
@@ -995,7 +1074,7 @@ public class KanadeIme extends InputMethodService {
         connection.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
 
-    // ---- 入力欄の切り替え・パスワード・途中のタップ ----
+    // ---- 入力欄の切り替え・パスワード・途中のタップ(3.6・3.4) ----
 
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
@@ -1003,15 +1082,15 @@ public class KanadeIme extends InputMethodService {
         compositionTracker.reset();
         final int inputType = attribute == null ? 0 : attribute.inputType;
         final int options = attribute == null ? 0 : attribute.imeOptions;
-        // パスワードと秘匿の欄では、サジェストを出さず、覚えない。
+        // パスワードと秘匿の欄では、サジェストを出さず、覚えない(8.)。
         fieldSensitive = InputRules.isSensitive(inputType, options);
         imeOptions = options;
-        // 数字・電話・メール・URL・パスワードの欄では、キーで切り替えても lastUserMode を変えない。
+        // 数字・電話・メール・URL・パスワードの欄では、キーで切り替えても lastUserMode を変えない(7.)。
         final int initialMode = InputRules.initialMode(inputType);
         fieldForcesMode = initialMode != KeyLayout.KANA;
         // ブラウザは別の欄に移るときも restarting を true にするので、欄の種類が変わったら選び直す。
         if (!restarting || initialMode != fieldInitialMode) {
-            // 入力欄に合わせた最初のモード。普通の欄は、最後に自分で選んだモード。
+            // 入力欄に合わせた最初のモード。普通の欄は、最後に自分で選んだモード(7.)。
             inputMode = initialMode == KeyLayout.KANA ? lastUserMode : initialMode;
         }
         fieldInitialMode = initialMode;
@@ -1056,8 +1135,8 @@ public class KanadeIme extends InputMethodService {
                                   int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd);
-        // 打っている途中で本文の別の場所をタップしたとき。
-        // 欄が打ちかけを捨てたと判定したときも、ここで確定してセッションを捨てる。
+        // 打っている途中で本文の別の場所をタップしたとき(D-13)。
+        // 欄が打ちかけを捨てたと判定したときも、ここで確定してセッションを捨てる(2.4)。
         boolean dropped = compositionTracker.onSelection(candidatesStart);
         if (!dropped && !InputRules.movedOutsideComposing(newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd)) {

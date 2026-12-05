@@ -4,21 +4,25 @@ final class KeyboardViewController: UIInputViewController {
     private let engineQueue = DispatchQueue(label: "dev.kanade.ime.engine")
     private var engineReady = false
     private var currentMode: KanadeMode = .kana
+    private var skinIndex: Int = UserDefaults.standard.integer(forKey: "kanade_skin_index")
     private var lastPreedit: String = ""
     private var lastCursorByte: Int = 0
     private var showingCandidates: Bool = false
 
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let statusLabel = UILabel()
+    private let skinButton = UIButton(type: .system)
     private let candidateScroll = UIScrollView()
     private let candidateStack = UIStackView()
     private let previewView = FlickPreviewView()
     private var keyViews: [[FlickKeyView]] = []
 
+    private var currentSkin: KanadeSkin { KanadeSkin.of(skinIndex) }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
-        refreshKeyLabels()
+        applySkin()
         initEngine()
     }
 
@@ -46,10 +50,22 @@ final class KeyboardViewController: UIInputViewController {
             root.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -5),
         ])
 
+        let topBar = UIStackView()
+        topBar.axis = .horizontal
+        topBar.alignment = .center
+        topBar.spacing = 8
+
         statusLabel.font = .systemFont(ofSize: 12)
-        statusLabel.textColor = .secondaryLabel
         statusLabel.text = "辞書を読み込み中..."
-        root.addArrangedSubview(statusLabel)
+        topBar.addArrangedSubview(statusLabel)
+
+        skinButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
+        skinButton.contentEdgeInsets = UIEdgeInsets(top: 2, left: 8, bottom: 2, right: 8)
+        skinButton.layer.cornerRadius = 6
+        skinButton.setContentHuggingPriority(.required, for: .horizontal)
+        skinButton.addTarget(self, action: #selector(cycleSkin), for: .touchUpInside)
+        topBar.addArrangedSubview(skinButton)
+        root.addArrangedSubview(topBar)
 
         candidateScroll.showsHorizontalScrollIndicator = false
         candidateScroll.heightAnchor.constraint(equalToConstant: 36).isActive = true
@@ -103,14 +119,32 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(previewView)
     }
 
+    @objc private func cycleSkin() {
+        feedback.impactOccurred()
+        skinIndex = (skinIndex + 1) % KanadeSkin.all.count
+        UserDefaults.standard.set(skinIndex, forKey: "kanade_skin_index")
+        applySkin()
+    }
+
+    private func applySkin() {
+        let s = currentSkin
+        view.backgroundColor = s.keyboardBg
+        statusLabel.textColor = s.positionText
+        skinButton.setTitle("🎨 \(s.name)", for: .normal)
+        skinButton.backgroundColor = s.funcBg
+        skinButton.setTitleColor(s.funcText, for: .normal)
+        refreshKeyLabels()
+    }
+
     private func refreshKeyLabels() {
+        let s = currentSkin
         for r in 0..<4 {
             for c in 0..<5 {
                 let label = KanadeLayout.gridLabel(mode: currentMode, row: r, col: c)
                 let keyIdx = KanadeLayout.keyIndexAt(row: r, col: c)
                 let isChar = (keyIdx >= 0 && !label.isEmpty)
                 let isPrimary = (r == 3 && c == 4)
-                keyViews[r][c].configure(text: label, isCharacter: isChar, isPrimary: isPrimary)
+                keyViews[r][c].configure(text: label, isCharacter: isChar, isPrimary: isPrimary, skin: s)
             }
         }
     }
@@ -145,7 +179,7 @@ final class KeyboardViewController: UIInputViewController {
         guard keyIdx >= 0 else { return }
         let kv = keyViews[row][col]
         let pt = kv.convert(localCenter, to: view)
-        previewView.show(mode: currentMode, keyIndex: keyIdx, active: dir, anchorCenter: pt, in: view.bounds)
+        previewView.show(mode: currentMode, keyIndex: keyIdx, active: dir, skin: currentSkin, anchorCenter: pt, in: view.bounds)
     }
 
     private func handleFlickCommit(row: Int, col: Int, direction: FlickDirection) {
@@ -313,14 +347,13 @@ final class KeyboardViewController: UIInputViewController {
         let isSuggestion = candidates.isEmpty && !suggestions.isEmpty
         let pageSelected = (!isSuggestion && selectedIndex >= 0) ? (selectedIndex % 9) : -1
 
+        let s = currentSkin
         for (idx, word) in items.enumerated() {
             let btn = UIButton(type: .system)
             btn.setTitle("  \(word)  ", for: .normal)
             btn.titleLabel?.font = .systemFont(ofSize: 16, weight: idx == pageSelected ? .bold : .regular)
-            btn.backgroundColor = (idx == pageSelected)
-                ? UIColor(red: 0.70, green: 0.85, blue: 1.0, alpha: 1.0)
-                : .white
-            btn.setTitleColor(.label, for: .normal)
+            btn.backgroundColor = (idx == pageSelected) ? s.accentBg : s.candidateBg
+            btn.setTitleColor((idx == pageSelected) ? s.accentText : s.candidateText, for: .normal)
             btn.layer.cornerRadius = 6
             btn.tag = idx
             btn.accessibilityIdentifier = isSuggestion ? "sug" : "cand"

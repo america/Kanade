@@ -25,7 +25,7 @@ final class FlickPreviewView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func show(mode: KanadeMode, keyIndex: Int, active: FlickDirection, anchorCenter: CGPoint, in bounds: CGRect) {
+    func show(mode: KanadeMode, keyIndex: Int, active: FlickDirection, skin: KanadeSkin, anchorCenter: CGPoint, in bounds: CGRect) {
         let cellSize: CGFloat = 42
         let w = cellSize * 3
         let h = cellSize * 3
@@ -51,12 +51,13 @@ final class FlickPreviewView: UIView {
                                width: cellSize - 4,
                                height: cellSize - 4)
             if dir == active {
-                lbl.backgroundColor = UIColor(red: 0.16, green: 0.16, blue: 0.47, alpha: 1.0)
-                lbl.textColor = .white
+                lbl.backgroundColor = skin.previewBg
+                lbl.textColor = skin.previewText
+                lbl.layer.borderWidth = 0
             } else {
-                lbl.backgroundColor = UIColor(white: 0.98, alpha: 0.96)
-                lbl.textColor = .label
-                lbl.layer.borderColor = UIColor(white: 0.78, alpha: 1.0).cgColor
+                lbl.backgroundColor = skin.keyBg
+                lbl.textColor = skin.keyText
+                lbl.layer.borderColor = skin.keyBorder.cgColor
                 lbl.layer.borderWidth = 1
             }
         }
@@ -80,6 +81,8 @@ final class FlickKeyView: UIView {
     private var startPoint: CGPoint = .zero
     private var currentDirection: FlickDirection = .tap
     private var isCharacterKey: Bool = false
+    private var isPrimaryKey: Bool = false
+    private var skin: KanadeSkin = KanadeSkin.all[0]
     private var repeatTimer: Timer?
     private var initialRepeatTimer: Timer?
 
@@ -108,8 +111,10 @@ final class FlickKeyView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(text: String, isCharacter: Bool, isPrimary: Bool) {
+    func configure(text: String, isCharacter: Bool, isPrimary: Bool, skin: KanadeSkin) {
         self.isCharacterKey = isCharacter
+        self.isPrimaryKey = isPrimary
+        self.skin = skin
         label.text = text
         isHidden = text.isEmpty
         if text.contains("\n") {
@@ -119,22 +124,28 @@ final class FlickKeyView: UIView {
         } else {
             label.font = .systemFont(ofSize: 20, weight: .regular)
         }
-        setPressed(false, isPrimary: isPrimary)
+        setPressed(false)
     }
 
-    private func setPressed(_ pressed: Bool, isPrimary: Bool = false) {
+    private func setPressed(_ pressed: Bool) {
         if pressed {
-            backgroundColor = UIColor(red: 0.78, green: 0.83, blue: 0.94, alpha: 1.0)
-            label.textColor = .label
-        } else if isPrimary {
-            backgroundColor = UIColor(red: 0.16, green: 0.16, blue: 0.47, alpha: 1.0)
-            label.textColor = .white
+            backgroundColor = skin.keyPressedBg
+            label.textColor = skin.keyText
+            layer.borderWidth = 0
+        } else if isPrimaryKey {
+            backgroundColor = skin.accentBg
+            label.textColor = skin.accentText
+            layer.borderWidth = 0
         } else if isCharacterKey {
-            backgroundColor = .white
-            label.textColor = .label
+            backgroundColor = skin.keyBg
+            label.textColor = skin.keyText
+            layer.borderColor = skin.keyBorder.cgColor
+            layer.borderWidth = 1
         } else {
-            backgroundColor = UIColor(white: 0.84, alpha: 1.0)
-            label.textColor = .label
+            backgroundColor = skin.funcBg
+            label.textColor = skin.funcText
+            layer.borderColor = skin.keyBorder.cgColor
+            layer.borderWidth = 1
         }
     }
 
@@ -166,8 +177,7 @@ final class FlickKeyView: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         stopRepeat()
-        let isPrimary = (row == 3 && col == 4)
-        setPressed(false, isPrimary: isPrimary)
+        setPressed(false)
         if isCharacterKey {
             onFlickHover?(row, col, nil, .zero)
             onFlickCommit?(row, col, currentDirection)
@@ -176,8 +186,7 @@ final class FlickKeyView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         stopRepeat()
-        let isPrimary = (row == 3 && col == 4)
-        setPressed(false, isPrimary: isPrimary)
+        setPressed(false)
         if isCharacterKey {
             onFlickHover?(row, col, nil, .zero)
         }
