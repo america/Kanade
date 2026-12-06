@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-apk.sh の受け入れ確認。一時フォルダと一時鍵だけを使い、リポジトリは変えない。
+# build-apk.sh の受け入れ確認(工程 01 設計)。一時フォルダと一時鍵だけを使い、リポジトリは変えない。
 # 使い方: リポジトリの根から bash android/test/apk.sh
 # 合格は終了コード 0、不合格は 0 以外。通信なし。HOME は空の一時フォルダにする。書き込みは mktemp の中だけ。
 # 環境変数: ANDROID_HOME(既定 /opt/android-sdk)、KANADE_MOZC_DATA(実データ。必須)。
@@ -71,7 +71,7 @@ apk="$tmp/out/kanade.apk"
 check "ビルドが成功する" env ANDROID_HOME="$sdk" KANADE_KEYSTORE="$tmp/test.p12" KANADE_MOZC_DATA="$mozc" \
     HOME="$tmp/home" "$here/android/app/build-apk.sh" "$tmp/out"
 
-# ---- 署名と、APK の中身(test-apk.sh と同じ項目)----
+# ---- 署名と test-apk.sh が今確かめていること ----
 check "署名が検証できる" "$bt/apksigner" verify "$apk"
 "$bt/aapt2" dump badging "$apk" >"$tmp/badging" 2>&1
 "$bt/aapt2" dump xmltree --file AndroidManifest.xml "$apk" >"$tmp/manifest" 2>&1
@@ -158,7 +158,7 @@ check "classes.dex に LetterCase がある" grep -q 'Ldev/kanade/ime/LetterCase
 check "classes.dex に EditorAction がある" grep -q 'Ldev/kanade/ime/EditorAction;' "$tmp/dexdump.txt"
 check "classes.dex に NavigationAppearance がある" grep -q 'Ldev/kanade/ime/NavigationAppearance;' "$tmp/dexdump.txt"
 
-# ---- native 5 つと KanadeOutput の 11 項目が kanade_jni.cpp と合う ----
+# ---- native 6 つと KanadeOutput の 11 項目が kanade_jni.cpp と合う ----
 # Java のソースを PC の javac でコンパイルし、javap -s -p で descriptor を見て、kanade_jni.cpp と突き合わせる。
 mkdir -p "$tmp/classes"
 javac --release 17 -encoding UTF-8 -d "$tmp/classes" \
@@ -174,15 +174,16 @@ cpp = open(cpp_path, encoding="utf-8").read()
 jni = open(javap_jni, encoding="utf-8").read()
 out = open(javap_out, encoding="utf-8").read()
 
-# native メソッド: (名前, JNI シグネチャ)。kanade_jni.cpp の RegisterNatives。
+# native メソッド: (名前, JNI シグネチャ)。kanade_jni.cpp:459-470 の RegisterNatives。
 natives = [
     ("nativeInitialize", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),
+    ("nativeConvert", "(Ljava/lang/String;)[Ljava/lang/String;"),
     ("nativeReset", "()V"),
     ("nativeSetSensitive", "(Z)V"),
     ("nativeProcessKey", "(ILjava/lang/String;IZ)Ldev/kanade/ime/KanadeOutput;"),
     ("nativeSelectSuggestion", "(I)Ldev/kanade/ime/KanadeOutput;"),
 ]
-# KanadeOutput の項目: (名前, 書き込むセッター, 型 descriptor)。kanade_jni.cpp。
+# KanadeOutput の項目: (名前, 書き込むセッター, 型 descriptor)。kanade_jni.cpp:360-369。
 # セッターは setBoolean→Z, setInt→I, setString→Ljava/lang/String;, setStringArray→[Ljava/lang/String;。
 fields = [
     ("consumed", "setBoolean", "Z"),
@@ -222,12 +223,12 @@ for name, setter, sig in fields:
         print("KanadeOutput の %s が無いか型が違う: %s" % (name, sig)); ok = False
 
 # KanadeOutput には引数なしコンストラクタ(public な既定)が要る
-# (NewKanadeOutput が GetMethodID(clazz, "<init>", "()V") で作る。kanade_jni.cpp)。
+# (NewKanadeOutput が GetMethodID(clazz, "<init>", "()V") で作る。kanade_jni.cpp:306)。
 if re.search(r"KanadeOutput\(\)\s*;\s*\n\s*descriptor:\s*\(\)V\s*$", out, re.MULTILINE) is None:
     print("KanadeOutput に引数なしコンストラクタ(descriptor: ()V)が無い"); ok = False
 sys.exit(0 if ok else 1)
 PY
-check "native 5 つと KanadeOutput の 11 項目が kanade_jni.cpp と合う" \
+check "native 6 つと KanadeOutput の 11 項目が kanade_jni.cpp と合う" \
     python3 -I "$tmp/check_contract.py" "$here/android/jni/kanade_jni.cpp" "$tmp/kanadejni.javap" "$tmp/kanadeoutput.javap"
 
 # ---- 書き出しの処理(PC の Java。途中で止まった・2 回目・辞書の更新) ----
@@ -470,7 +471,7 @@ public class FlickHarness {
         if (dev.kanade.ime.FlickGesture.direction(0, 0, 50, 50, 10) != 3)
             throw new AssertionError("同点(|dx|==|dy|)は右(左右優先)のはず");
 
-        // Voicing の回り方(Mozc notouch-hiragana.tsv の「*」行の全体。65 組)。
+        // Voicing の回り方(Mozc notouch-hiragana.tsv の「*」行の全体。65 組。指示 1. の例を含む)。
         String[][] voicing = {
             {"あ", "ぁ"}, {"ぁ", "あ"},
             {"い", "ぃ"}, {"ぃ", "い"},
@@ -525,7 +526,7 @@ public class FlickHarness {
         eq(dev.kanade.ime.Voicing.nextCharBeforeCursor("かき", 9), null, "かき(範囲外)");
 
         // 画面の配置(4 行 × 5 列)。中の 3 列が文字(4 行目は 小・わ・、)、左右の列が機能キー。
-        // 左下(4 行目の左端)には、かなと英字を切り替えるキー「ABC」を置く。
+        // 左下(4 行 0 列)には、かなと英字を切り替えるキー「ABC」を置く(英字の入力の段)。
         String[][] grid = {
             {"", "あ", "か", "さ", "削除"},
             {"←", "た", "な", "は", "→"},
@@ -554,7 +555,7 @@ public class FlickHarness {
         }
 
         // 画面の位置(行・列)ごとに、キーに書いた文字(gridLabel)と、そのキーのタップで出る文字
-        // (keyIndexAt → charAt)が同じこと。や行とら行の入れ替わりが起きないことを、位置で固定する。
+        // (keyIndexAt → charAt)が同じこと。前の段の不具合(や行とら行の入れ替わり)を、位置で固定する。
         for (int r = 0; r < 4; r++) {
             for (int c = 0; c < 5; c++) {
                 int k = dev.kanade.ime.KeyLayout.keyIndexAt(r, c);
@@ -681,13 +682,13 @@ public class FlickHarness {
         if (dev.kanade.ime.KeyColors.CANDIDATE_SELECTED_BACKGROUND
                 == dev.kanade.ime.KeyColors.CANDIDATE_BACKGROUND)
             throw new AssertionError("選んでいる候補の背景が、選んでいない候補と同じ");
-        // 色の値を固定する。
+        // 今の定数から色そのものは変えない(値のまま移す)。点検 1.2。
         if (dev.kanade.ime.KeyColors.CANDIDATE_SELECTED_BACKGROUND != 0xFFB3D9FF)
-            throw new AssertionError("CANDIDATE_SELECTED_BACKGROUND が決めた値(0xFFB3D9FF)と違う");
+            throw new AssertionError("CANDIDATE_SELECTED_BACKGROUND が今の値(0xFFB3D9FF)と違う");
         if (dev.kanade.ime.KeyColors.CURSOR != 0xFF80C0FF)
-            throw new AssertionError("CURSOR が決めた値(0xFF80C0FF)と違う");
+            throw new AssertionError("CURSOR が今の値(0xFF80C0FF)と違う");
         if (dev.kanade.ime.KeyColors.FOCUSED_SEGMENT != 0xFFD0D0D0)
-            throw new AssertionError("FOCUSED_SEGMENT が決めた値(0xFFD0D0D0)と違う");
+            throw new AssertionError("FOCUSED_SEGMENT が今の値(0xFFD0D0D0)と違う");
 
         // 押し続けの繰り返しの間隔(最初の待ちと、それ以降の間隔)。
         if (dev.kanade.ime.KeyRepeat.INITIAL_DELAY_MS <= 0)
@@ -713,7 +714,7 @@ public class FlickHarness {
 
         // 英字の表(かなの KEYS と同じ行番号。並びはタップ・左・上・右・下。無い方向は null)。
         String[][] expectEn = {
-            {null, null, null, null, null},   // 0 あ(英字では空き)
+            {"@", "#", "/", "&", "_"},        // 0 あ(英字では記号 @#/&_)
             {"a", "b", "c", null, null},      // 1 か
             {"d", "e", "f", null, null},      // 2 さ
             {"g", "h", "i", null, null},      // 3 た
@@ -737,9 +738,9 @@ public class FlickHarness {
         if (dev.kanade.ime.KeyLayout.charAt(dev.kanade.ime.KeyLayout.EN, 0, -1) != null)
             throw new AssertionError("charAt(EN, 0, -1) は null のはず");
 
-        // 英字の画面(4 行 × 5 列)。左下は「かな」(切り替え)、あ の位置は空、機能キーは英字の表示。
+        // 英字の画面(4 行 × 5 列)。左下は「かな」(切り替え)、あ の位置は記号、機能キーは英字の表示。
         String[][] gridEn = {
-            {"", "", "abc", "def", "del"},
+            {"", "@#/&_", "abc", "def", "del"},
             {"←", "ghi", "jkl", "mno", "→"},
             {"123", "pqrs", "tuv", "wxyz", "space"},
             {"かな", "a⇄A", "'-", ".,?!", "enter"},
@@ -804,9 +805,9 @@ public class FlickHarness {
 
         // 数字のモードの画面(4 行 × 5 列)。文字のキーのラベルは「1 行目にタップの字、2 行目にフリックの
         // 記号(左・上・右・下)を空白区切りで並べたもの」を、表(expectNum)から組み立てて比べる。ラベルの
-        // 期待値と表の期待値を別々に手書きすると、両方を同時に書き換えれば通ってしまうため。
-        // 機能キー・切り替え・空きだけを位置で決める。左の列の上から 3 番目(3 行目の左端)は「ABC」
-        // (数字では英字へ)、一番下(4 行目の左端)は「かな」。機能キーのラベルは英字と同じ。
+        // 期待値と表の期待値を別々に手書きすると、両方を同時に書き換えれば通ってしまうため(点検 [F])。
+        // 機能キー・切り替え・空きだけを位置で決める。左の列の上から 3 番目(3 行目 0 列)は「ABC」
+        // (数字では英字へ)、一番下(4 行目 0 列)は「かな」。機能キーのラベルは英字と同じ。
         String[][] gridNum = new String[4][5];
         for (int r = 0; r < 4; r++) {
             for (int c = 0; c < 5; c++) {
@@ -833,9 +834,9 @@ public class FlickHarness {
         gridNum[0][4] = "del";
         gridNum[1][0] = "←";
         gridNum[1][4] = "→";
-        gridNum[2][0] = "ABC";   // 数字の切り替えキー(3 行目の左端)。数字では英字へ
+        gridNum[2][0] = "ABC";   // 数字の切り替えキー(3 行目 0 列)。数字では英字へ
         gridNum[2][4] = "space";
-        gridNum[3][0] = "かな";   // 一番下の切り替えキー(4 行目の左端)。数字ではかなへ
+        gridNum[3][0] = "かな";   // 一番下の切り替えキー(4 行目 0 列)。数字ではかなへ
         gridNum[3][4] = "enter";
         // (0,0) と (3,1)(小の位置)は空きのまま。
         for (int r = 0; r < gridNum.length; r++) {
@@ -849,9 +850,9 @@ public class FlickHarness {
                "gridLabel NUM の範囲外");
         }
 
-        // 数字の切り替えキーの位置(左の列の上から 3 番目 = 3 行目の左端)。かな⇄英字の切り替え
-        // (4 行目の左端。isModeSwitchKey)とは別。実装は row == 2 && col == 0 だけを見るので、
-        // 同じ行の右(2,1)〜(2,4)も切り替えキーにならない。
+        // 数字の切り替えキーの位置(左の列の上から 3 番目 = 3 行目 0 列)。かな⇄英字の切り替え
+        // (4 行目 0 列。isModeSwitchKey)とは別。実装は row == 2 && col == 0 だけを見るので、
+        // 同じ行の右(2,1)〜(2,4)も切り替えキーにならない(点検 [G])。
         if (!dev.kanade.ime.KeyLayout.isNumberSwitchKey(2, 0))
             throw new AssertionError("isNumberSwitchKey(2,0) が true でない");
         for (int[] p : new int[][] {{0, 0}, {3, 0}, {2, 1}, {2, 2}, {2, 3}, {2, 4}}) {

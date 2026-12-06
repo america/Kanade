@@ -43,7 +43,7 @@ enum KanadeLayout {
     ]
 
     static let enKeys: [[String?]] = [
-        [nil, nil, nil, nil, nil],
+        ["@", "#", "/", "&", "_"],
         ["a", "b", "c", nil, nil],
         ["d", "e", "f", nil, nil],
         ["g", "h", "i", nil, nil],
@@ -78,7 +78,7 @@ enum KanadeLayout {
     ]
 
     static let gridEn: [[String]] = [
-        ["🌐", "", "abc", "def", "del"],
+        ["🌐", "@#/&_", "abc", "def", "del"],
         ["←", "ghi", "jkl", "mno", "→"],
         ["123", "pqrs", "tuv", "wxyz", "space"],
         ["かな", "a⇄A", "'-", ".,?!", "enter"],
