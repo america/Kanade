@@ -140,6 +140,101 @@ struct KanadeSkin {
             previewBg: hex(0xDC5C34, alpha: 0.92),
             previewText: hex(0xFFFFFF)
         ),
+        // 6: 夜桜・月夜（イラスト背景）
+        KanadeSkin(
+            name: "夜桜",
+            bgImageName: "skin_sakura",
+            keyboardBg: hex(0x141830),
+            keyBg: hex(0x12162C, alpha: 0.56),
+            keyPressedBg: hex(0xF4A7C3, alpha: 0.60),
+            keyText: hex(0xFFF5F8),
+            keyBorder: hex(0xFFB8D0, alpha: 0.22),
+            funcBg: hex(0x0E1224, alpha: 0.66),
+            funcText: hex(0xFFCFE0),
+            accentBg: hex(0xD96C98, alpha: 0.88),
+            accentText: hex(0xFFFFFF),
+            candidateBg: hex(0x12162C, alpha: 0.62),
+            candidateText: hex(0xFFEEF4),
+            positionText: hex(0xFFCFE0),
+            previewBg: hex(0xD96C98, alpha: 0.92),
+            previewText: hex(0xFFFFFF)
+        ),
+        // 7: 浮世絵・青海波（イラスト背景）
+        KanadeSkin(
+            name: "青海波",
+            bgImageName: "skin_wave",
+            keyboardBg: hex(0x102034),
+            keyBg: hex(0x0D1C30, alpha: 0.60),
+            keyPressedBg: hex(0xD8B86A, alpha: 0.60),
+            keyText: hex(0xFDF8EB),
+            keyBorder: hex(0xE2C785, alpha: 0.25),
+            funcBg: hex(0x0A1626, alpha: 0.70),
+            funcText: hex(0xE8D7AC),
+            accentBg: hex(0x2E5A88, alpha: 0.90),
+            accentText: hex(0xFDF8EB),
+            candidateBg: hex(0x0D1C30, alpha: 0.65),
+            candidateText: hex(0xFDF8EB),
+            positionText: hex(0xE8D7AC),
+            previewBg: hex(0x2E5A88, alpha: 0.92),
+            previewText: hex(0xFDF8EB)
+        ),
+        // 8: サイバーシティ（イラスト背景）
+        KanadeSkin(
+            name: "サイバー街",
+            bgImageName: "skin_cybercity",
+            keyboardBg: hex(0x0A0E18),
+            keyBg: hex(0x0B101E, alpha: 0.56),
+            keyPressedBg: hex(0x00D8FF, alpha: 0.60),
+            keyText: hex(0xE8FAFF),
+            keyBorder: hex(0x00D8FF, alpha: 0.28),
+            funcBg: hex(0x080C18, alpha: 0.66),
+            funcText: hex(0x8BE8FF),
+            accentBg: hex(0xD938A8, alpha: 0.88),
+            accentText: hex(0xFFFFFF),
+            candidateBg: hex(0x0B101E, alpha: 0.62),
+            candidateText: hex(0xD6F7FF),
+            positionText: hex(0x8BE8FF),
+            previewBg: hex(0xD938A8, alpha: 0.92),
+            previewText: hex(0xFFFFFF)
+        ),
+        // 9: 星空・天の川（イラスト背景）
+        KanadeSkin(
+            name: "星空",
+            bgImageName: "skin_starry",
+            keyboardBg: hex(0x0B1024),
+            keyBg: hex(0x0D132B, alpha: 0.54),
+            keyPressedBg: hex(0x7B8CFF, alpha: 0.60),
+            keyText: hex(0xF2F5FF),
+            keyBorder: hex(0xB6C4FF, alpha: 0.22),
+            funcBg: hex(0x090E21, alpha: 0.65),
+            funcText: hex(0xC2CEFF),
+            accentBg: hex(0x6370E8, alpha: 0.88),
+            accentText: hex(0xFFFFFF),
+            candidateBg: hex(0x0D132B, alpha: 0.62),
+            candidateText: hex(0xE8EEFF),
+            positionText: hex(0xC2CEFF),
+            previewBg: hex(0x6370E8, alpha: 0.92),
+            previewText: hex(0xFFFFFF)
+        ),
+        // 10: 月夜の猫（イラスト背景）
+        KanadeSkin(
+            name: "月夜の猫",
+            bgImageName: "skin_cat",
+            keyboardBg: hex(0x161A28),
+            keyBg: hex(0x181624, alpha: 0.56),
+            keyPressedBg: hex(0xE89B4C, alpha: 0.60),
+            keyText: hex(0xFFF6EB),
+            keyBorder: hex(0xF2C48D, alpha: 0.22),
+            funcBg: hex(0x12101C, alpha: 0.66),
+            funcText: hex(0xF5D5A8),
+            accentBg: hex(0xD47E38, alpha: 0.88),
+            accentText: hex(0xFFFFFF),
+            candidateBg: hex(0x181624, alpha: 0.62),
+            candidateText: hex(0xFFF2E2),
+            positionText: hex(0xF5D5A8),
+            previewBg: hex(0xD47E38, alpha: 0.92),
+            previewText: hex(0xFFFFFF)
+        ),
     ]
 
     static func of(_ index: Int) -> KanadeSkin {

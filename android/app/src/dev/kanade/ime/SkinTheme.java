@@ -114,6 +114,51 @@ public final class SkinTheme {
             0x9E161022, 0xFFFFF2E6, 0xFFFFD6B8,
             0xEBDC5C34, 0xFFFFFFFF
         ),
+        // 6: 夜桜・月夜（イラスト背景）
+        new SkinTheme(
+            "夜桜", false, "skin_sakura",
+            0xFF141830, 0x8F12162C, 0x99F4A7C3, 0xFFFFF5F8, 0x38FFB8D0,
+            0xA80E1224, 0xFFFFCFE0,
+            0xE0D96C98, 0xFFFFFFFF,
+            0x9E12162C, 0xFFFFEEF4, 0xFFFFCFE0,
+            0xEBD96C98, 0xFFFFFFFF
+        ),
+        // 7: 浮世絵・青海波（イラスト背景）
+        new SkinTheme(
+            "青海波", false, "skin_wave",
+            0xFF102034, 0x990D1C30, 0x99D8B86A, 0xFFFDF8EB, 0x40E2C785,
+            0xB20A1626, 0xFFE8D7AC,
+            0xE62E5A88, 0xFFFDF8EB,
+            0xA60D1C30, 0xFFFDF8EB, 0xFFE8D7AC,
+            0xEB2E5A88, 0xFFFDF8EB
+        ),
+        // 8: サイバーシティ（イラスト背景）
+        new SkinTheme(
+            "サイバー街", false, "skin_cybercity",
+            0xFF0A0E18, 0x8F0B101E, 0x9900D8FF, 0xFFE8FAFF, 0x4800D8FF,
+            0xA8080C18, 0xFF8BE8FF,
+            0xE0D938A8, 0xFFFFFFFF,
+            0x9E0B101E, 0xFFD6F7FF, 0xFF8BE8FF,
+            0xEBD938A8, 0xFFFFFFFF
+        ),
+        // 9: 星空・天の川（イラスト背景）
+        new SkinTheme(
+            "星空", false, "skin_starry",
+            0xFF0B1024, 0x8A0D132B, 0x997B8CFF, 0xFFF2F5FF, 0x38B6C4FF,
+            0xA6090E21, 0xFFC2CEFF,
+            0xE06370E8, 0xFFFFFFFF,
+            0x9E0D132B, 0xFFE8EEFF, 0xFFC2CEFF,
+            0xEB6370E8, 0xFFFFFFFF
+        ),
+        // 10: 月夜の猫（イラスト背景）
+        new SkinTheme(
+            "月夜の猫", false, "skin_cat",
+            0xFF161A28, 0x8F181624, 0x99E89B4C, 0xFFFFF6EB, 0x38F2C48D,
+            0xA812101C, 0xFFF5D5A8,
+            0xE0D47E38, 0xFFFFFFFF,
+            0x9E181624, 0xFFFFF2E2, 0xFFF5D5A8,
+            0xEBD47E38, 0xFFFFFFFF
+        ),
     };
 
     public static SkinTheme of(int index) {
