@@ -405,6 +405,7 @@ public class KanadeIme extends InputMethodService {
         for (int row = 0; row < 4; row++) {
             LinearLayout rowLayout = new LinearLayout(this);
             rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            rowLayout.setBaselineAligned(false);
             for (int col = 0; col < 5; col++) {
                 String label = KeyLayout.gridLabel(inputMode, row, col);
                 // 右下のキーは、入力欄の指定(EditorInfo.imeOptions)に合わせて表示を変える(6.)。
