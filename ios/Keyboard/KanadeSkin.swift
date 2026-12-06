@@ -2,6 +2,7 @@ import UIKit
 
 struct KanadeSkin {
     let name: String
+    let bgImageName: String?
     let keyboardBg: UIColor
     let keyBg: UIColor
     let keyPressedBg: UIColor
@@ -28,6 +29,7 @@ struct KanadeSkin {
         // 0: Kanade 藍
         KanadeSkin(
             name: "Kanade 藍",
+            bgImageName: nil,
             keyboardBg: hex(0x1B1E42),
             keyBg: hex(0x292D5C),
             keyPressedBg: hex(0x3C4282),
@@ -46,6 +48,7 @@ struct KanadeSkin {
         // 1: ミッドナイト・ダーク
         KanadeSkin(
             name: "ダーク",
+            bgImageName: nil,
             keyboardBg: hex(0x16181E),
             keyBg: hex(0x262933),
             keyPressedBg: hex(0x3A3F4F),
@@ -64,6 +67,7 @@ struct KanadeSkin {
         // 2: クラシック・ライト
         KanadeSkin(
             name: "ライト",
+            bgImageName: nil,
             keyboardBg: hex(0xE4E8F0),
             keyBg: hex(0xFFFFFF),
             keyPressedBg: hex(0xD2D9EC),
@@ -82,6 +86,7 @@ struct KanadeSkin {
         // 3: 抹茶・和紙
         KanadeSkin(
             name: "抹茶",
+            bgImageName: nil,
             keyboardBg: hex(0xE7E4D8),
             keyBg: hex(0xFDFCF7),
             keyPressedBg: hex(0xD5DEC9),
@@ -100,6 +105,7 @@ struct KanadeSkin {
         // 4: サイバー・ネオン
         KanadeSkin(
             name: "サイバー",
+            bgImageName: nil,
             keyboardBg: hex(0x0C0F16),
             keyBg: hex(0x131824),
             keyPressedBg: hex(0x1B2F45),
@@ -114,6 +120,25 @@ struct KanadeSkin {
             positionText: hex(0x66C2D9),
             previewBg: hex(0x00B8E6),
             previewText: hex(0x06131A)
+        ),
+        // 5: 夕日（イラスト背景）
+        KanadeSkin(
+            name: "夕日",
+            bgImageName: "skin_sunset",
+            keyboardBg: hex(0x1B1626),
+            keyBg: hex(0x161022, alpha: 0.56),
+            keyPressedBg: hex(0xFF8A50, alpha: 0.60),
+            keyText: hex(0xFFF7F0),
+            keyBorder: hex(0xFFD2AA, alpha: 0.22),
+            funcBg: hex(0x100C1C, alpha: 0.66),
+            funcText: hex(0xFFD6B8),
+            accentBg: hex(0xEB6C42, alpha: 0.88),
+            accentText: hex(0xFFFFFF),
+            candidateBg: hex(0x161022, alpha: 0.62),
+            candidateText: hex(0xFFF2E6),
+            positionText: hex(0xFFD6B8),
+            previewBg: hex(0xDC5C34, alpha: 0.92),
+            previewText: hex(0xFFFFFF)
         ),
     ]
 

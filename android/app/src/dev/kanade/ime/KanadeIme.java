@@ -2,6 +2,14 @@ package dev.kanade.ime;
 
 import android.app.Dialog;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.inputmethodservice.InputMethodService;
@@ -172,16 +180,77 @@ public class KanadeIme extends InputMethodService {
     // 下の帯(ナビゲーションバー)の印を、明るい背景で見える濃い色にする(4.)。
     // InputMethodService.getWindow() は Dialog(SoftInputWindow)を返す。その Window を触る。
     // null のことがあるので、触る前に検査する。
+    private String cachedBgName;
+    private Bitmap cachedBgBitmap;
+
     private SkinTheme skin() {
         return SkinTheme.of(skinIndex);
+    }
+
+    private void applyRootBackground(View target) {
+        if (target == null) {
+            return;
+        }
+        SkinTheme s = skin();
+        if (s.bgDrawable != null) {
+            if (!s.bgDrawable.equals(cachedBgName) || cachedBgBitmap == null) {
+                int resId = getResources().getIdentifier(s.bgDrawable, "drawable", getPackageName());
+                if (resId != 0) {
+                    cachedBgBitmap = BitmapFactory.decodeResource(getResources(), resId);
+                    cachedBgName = s.bgDrawable;
+                }
+            }
+            if (cachedBgBitmap != null) {
+                target.setBackground(new CenterCropDrawable(cachedBgBitmap, 0x33100C1A));
+                return;
+            }
+        }
+        target.setBackgroundColor(s.keyboardBg);
+    }
+
+    private static final class CenterCropDrawable extends Drawable {
+        private final Bitmap bitmap;
+        private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint scrimPaint = new Paint();
+        private final Rect srcRect = new Rect();
+
+        CenterCropDrawable(Bitmap bitmap, int scrimColor) {
+            this.bitmap = bitmap;
+            this.scrimPaint.setColor(scrimColor);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            int bw = bounds.width();
+            int bh = bounds.height();
+            if (bw <= 0 || bh <= 0) {
+                return;
+            }
+            int iw = bitmap.getWidth();
+            int ih = bitmap.getHeight();
+            if (iw * bh > bw * ih) {
+                int visibleW = bw * ih / bh;
+                int left = (iw - visibleW) / 2;
+                srcRect.set(left, 0, left + visibleW, ih);
+            } else {
+                int visibleH = bh * iw / bw;
+                int top = (ih - visibleH) / 2;
+                srcRect.set(0, top, iw, top + visibleH);
+            }
+            canvas.drawBitmap(bitmap, srcRect, bounds, bitmapPaint);
+            canvas.drawRect(bounds, scrimPaint);
+        }
+
+        @Override public void setAlpha(int alpha) { bitmapPaint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { bitmapPaint.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
     private void cycleSkin() {
         skinIndex = (skinIndex + 1) % SkinTheme.ALL.length;
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putInt(PREF_SKIN, skinIndex).apply();
-        if (rootView != null) {
-            rootView.setBackgroundColor(skin().keyboardBg);
-        }
+        applyRootBackground(rootView);
         if (positionView != null) {
             positionView.setTextColor(skin().positionText);
         }
@@ -234,7 +303,7 @@ public class KanadeIme extends InputMethodService {
         SkinTheme s = skin();
         FrameLayout root = new FrameLayout(this);
         rootView = root;
-        root.setBackgroundColor(s.keyboardBg);
+        applyRootBackground(root);
         root.setClipChildren(false);
 
         LinearLayout column = new LinearLayout(this);

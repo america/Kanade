@@ -10,6 +10,8 @@ final class KeyboardViewController: UIInputViewController {
     private var showingCandidates: Bool = false
 
     private let feedback = UIImpactFeedbackGenerator(style: .light)
+    private let bgImageView = UIImageView()
+    private let bgScrimView = UIView()
     private let statusLabel = UILabel()
     private let skinButton = UIButton(type: .system)
     private let candidateScroll = UIScrollView()
@@ -36,6 +38,32 @@ final class KeyboardViewController: UIInputViewController {
 
     private func setupUI() {
         view.backgroundColor = UIColor(white: 0.90, alpha: 1.0)
+
+        bgImageView.contentMode = .scaleAspectFill
+        bgImageView.clipsToBounds = true
+        bgImageView.isUserInteractionEnabled = false
+        bgImageView.isHidden = true
+        bgImageView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        bgImageView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        bgImageView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bgImageView)
+
+        bgScrimView.backgroundColor = UIColor(red: 16/255.0, green: 12/255.0, blue: 26/255.0, alpha: 0.22)
+        bgScrimView.isUserInteractionEnabled = false
+        bgScrimView.isHidden = true
+        bgScrimView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bgScrimView)
+
+        NSLayoutConstraint.activate([
+            bgImageView.topAnchor.constraint(equalTo: view.topAnchor),
+            bgImageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bgImageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bgImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bgScrimView.topAnchor.constraint(equalTo: view.topAnchor),
+            bgScrimView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bgScrimView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bgScrimView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
 
         let root = UIStackView()
         root.axis = .vertical
@@ -129,6 +157,16 @@ final class KeyboardViewController: UIInputViewController {
     private func applySkin() {
         let s = currentSkin
         view.backgroundColor = s.keyboardBg
+        if let name = s.bgImageName,
+           let path = Bundle.main.path(forResource: name, ofType: "jpg"),
+           let img = UIImage(contentsOfFile: path) {
+            bgImageView.image = img
+            bgImageView.isHidden = false
+            bgScrimView.isHidden = false
+        } else {
+            bgImageView.isHidden = true
+            bgScrimView.isHidden = true
+        }
         statusLabel.textColor = s.positionText
         skinButton.setTitle("🎨 \(s.name)", for: .normal)
         skinButton.backgroundColor = s.funcBg
