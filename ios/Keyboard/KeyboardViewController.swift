@@ -8,6 +8,7 @@ final class KeyboardViewController: UIInputViewController {
     private var lastPreedit: String = ""
     private var lastCursorByte: Int = 0
     private var showingCandidates: Bool = false
+    private var enComposing: String = ""
 
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let bgImageView = UIImageView()
@@ -232,6 +233,14 @@ final class KeyboardViewController: UIInputViewController {
             guard engineReady else { return }
             let kind: KanadeKeyKind = KanadeLayout.isPunctuation(ch) ? .punctuation : .letter
             sendKey(kind: kind, text: ch)
+        } else if currentMode == .en {
+            if KanadeLetterCase.toggle(ch) != nil {
+                enComposing.append(ch)
+                textDocumentProxy.setMarkedText(enComposing, selectedRange: NSRange(location: enComposing.utf16.count, length: 0))
+            } else {
+                commitEnComposing()
+                textDocumentProxy.insertText(ch)
+            }
         } else {
             textDocumentProxy.insertText(ch)
         }
@@ -253,18 +262,28 @@ final class KeyboardViewController: UIInputViewController {
         case .caseOrVoicing:
             handleCaseOrVoicing()
         case .backspace:
-            if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
+            if currentMode == .en && !enComposing.isEmpty {
+                enComposing.removeLast()
+                if enComposing.isEmpty {
+                    textDocumentProxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+                    textDocumentProxy.unmarkText()
+                } else {
+                    textDocumentProxy.setMarkedText(enComposing, selectedRange: NSRange(location: enComposing.utf16.count, length: 0))
+                }
+            } else if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
                 sendKey(kind: .backspace, text: nil)
             } else {
                 textDocumentProxy.deleteBackward()
             }
         case .left:
+            commitEnComposing()
             if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
                 sendKey(kind: .left, text: nil)
             } else {
                 textDocumentProxy.adjustTextPosition(byCharacterOffset: -1)
             }
         case .right:
+            commitEnComposing()
             if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
                 sendKey(kind: .right, text: nil)
             } else {
@@ -274,10 +293,13 @@ final class KeyboardViewController: UIInputViewController {
             if currentMode == .kana && engineReady {
                 sendKey(kind: .space, text: nil)
             } else {
+                commitEnComposing()
                 textDocumentProxy.insertText(" ")
             }
         case .enter:
-            if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
+            if currentMode == .en && !enComposing.isEmpty {
+                commitEnComposing()
+            } else if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
                 sendKey(kind: .enter, text: nil)
             } else {
                 textDocumentProxy.insertText("\n")
@@ -285,7 +307,14 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private func commitEnComposing() {
+        guard !enComposing.isEmpty else { return }
+        enComposing = ""
+        textDocumentProxy.unmarkText()
+    }
+
     private func switchMode(to next: KanadeMode) {
+        commitEnComposing()
         if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
             engineQueue.async { [weak self] in
                 let out = KanadeBridge.processKey(with: .enter, text: nil, digit: -1, keypad: false)
@@ -315,13 +344,14 @@ final class KeyboardViewController: UIInputViewController {
                 }
             }
         } else if currentMode == .en {
-            guard let before = textDocumentProxy.documentContextBeforeInput,
-                  let last = before.last,
+            guard !enComposing.isEmpty,
+                  let last = enComposing.last,
                   let toggled = KanadeLetterCase.toggle(String(last)) else {
                 return
             }
-            textDocumentProxy.deleteBackward()
-            textDocumentProxy.insertText(toggled)
+            enComposing.removeLast()
+            enComposing.append(toggled)
+            textDocumentProxy.setMarkedText(enComposing, selectedRange: NSRange(location: enComposing.utf16.count, length: 0))
         }
     }
 

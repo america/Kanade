@@ -111,6 +111,8 @@ public class KanadeIme extends InputMethodService {
 
     // 欄が打ちかけを捨てたかの判定(UI スレッドだけが触る)。
     private final CompositionTracker compositionTracker = new CompositionTracker();
+    // 英字モードの未確定文字列(下線付きで保持し、a⇄A は未確定中のみ有効。UI スレッドだけが触る)。
+    private final StringBuilder enComposing = new StringBuilder();
 
     private final Runnable repeatTick = new Runnable() {
         @Override
@@ -691,9 +693,24 @@ public class KanadeIme extends InputMethodService {
     // ---- キーの処理(UI スレッド → エンジンの単一スレッド。4.5) ----
 
     private void onCharacterKey(int keyIndex, int direction) {
-        if (inputMode == KeyLayout.EN || inputMode == KeyLayout.NUM) {
-            // 英字と数字・記号は C++ のセッションへ送らず、入力欄へそのまま確定する(指示 3)。
-            String text = KeyLayout.charAt(inputMode, keyIndex, direction);
+        if (inputMode == KeyLayout.EN) {
+            String text = KeyLayout.charAt(KeyLayout.EN, keyIndex, direction);
+            if (text == null || text.isEmpty()) {
+                return;
+            }
+            if (LetterCase.toggleChar(text) != null) {
+                enComposing.append(text);
+                final String snapshot = enComposing.toString();
+                postToField(() -> applyEnComposing(snapshot));
+            } else {
+                commitEnComposing();
+                commitDirect(text);
+            }
+            return;
+        }
+        if (inputMode == KeyLayout.NUM) {
+            // 数字・記号は C++ のセッションへ送らず、入力欄へそのまま確定する(指示 3)。
+            String text = KeyLayout.charAt(KeyLayout.NUM, keyIndex, direction);
             if (text != null && !text.isEmpty()) {
                 commitDirect(text);
             }
@@ -739,6 +756,25 @@ public class KanadeIme extends InputMethodService {
     }
 
     private void onFunctionKey(final int keyKind) {
+        if (inputMode == KeyLayout.EN && enComposing.length() > 0) {
+            if (keyKind == KanadeJni.KEY_BACKSPACE) {
+                enComposing.deleteCharAt(enComposing.length() - 1);
+                final String snapshot = enComposing.toString();
+                postToField(() -> applyEnComposing(snapshot));
+                return;
+            }
+            if (keyKind == KanadeJni.KEY_ENTER) {
+                commitEnComposing();
+                return;
+            }
+            if (keyKind == KanadeJni.KEY_SPACE) {
+                commitEnComposing();
+                commitDirect(" ");
+                return;
+            }
+            // 左右移動は未確定を確定してからカーソルを動かす。
+            commitEnComposing();
+        }
         if ((inputMode == KeyLayout.EN || inputMode == KeyLayout.NUM)
                 && keyKind == KanadeJni.KEY_SPACE) {
             // 英字・数字のモードの空白は、半角の空白を 1 つだけ入れる(7)。
@@ -804,6 +840,7 @@ public class KanadeIme extends InputMethodService {
     // 画面を切り替えてから、かなの打ちかけ・候補があれば確定する(6.2)。
     // 確定は engineHandler に投げるだけなので、続けて打ったキーとの順番は engineHandler の列で保たれる。
     private void switchToMode(int next) {
+        commitEnComposing();
         inputMode = next;
         // 普通の欄でキーで切り替えたときだけ、最後に自分で選んだモードを変える(7.)。
         // 数字・電話・メール・URL・パスワードの欄では変えない(普通の欄に戻ったら元に戻る)。
@@ -860,31 +897,52 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
-    // a⇄A。カーソル直前の英字 1 文字の大小を入れ替える(5・8.2)。
-    private void onCaseToggle() {
+    // 英字の未確定文字列を下線付きで入力欄へ反映する。空なら未確定を消す。
+    private void applyEnComposing(final String text) {
+        InputConnection connection = getCurrentInputConnection();
+        if (connection == null) {
+            return;
+        }
+        if (text.isEmpty()) {
+            connection.setComposingText("", 1);
+            connection.finishComposingText();
+            compositionTracker.applied(false, false);
+        } else {
+            SpannableString span = new SpannableString(text);
+            span.setSpan(new UnderlineSpan(), 0, span.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            connection.setComposingText(span, 1);
+            compositionTracker.applied(false, true);
+        }
+    }
+
+    // 英字の未確定文字列があれば確定して下線を外す。
+    private void commitEnComposing() {
+        if (enComposing.length() == 0) {
+            return;
+        }
+        enComposing.setLength(0);
         postToField(() -> {
             InputConnection connection = getCurrentInputConnection();
-            if (connection == null) {
-                return;
+            if (connection != null) {
+                connection.finishComposingText();
             }
-            // 範囲を選択しているときは何もしない(選択を先に見る)。
-            CharSequence selected = connection.getSelectedText(0);
-            if (selected != null && selected.length() > 0) {
-                return;
-            }
-            CharSequence before = connection.getTextBeforeCursor(1, 0);
-            String next = LetterCase.toggleChar(before == null ? null : before.toString());
-            if (next == null) {
-                return;
-            }
-            connection.beginBatchEdit();
-            try {
-                connection.deleteSurroundingText(1, 0);
-                connection.commitText(next, 1);
-            } finally {
-                connection.endBatchEdit();
-            }
+            compositionTracker.applied(true, false);
         });
+    }
+
+    // a⇄A。英字の未確定(下線付き)があるときだけ、末尾 1 文字の大小を入れ替える。
+    private void onCaseToggle() {
+        if (enComposing.length() == 0) {
+            return;
+        }
+        int lastIdx = enComposing.length() - 1;
+        String next = LetterCase.toggleChar(enComposing.substring(lastIdx));
+        if (next == null) {
+            return;
+        }
+        enComposing.replace(lastIdx, lastIdx + 1, next);
+        final String snapshot = enComposing.toString();
+        postToField(() -> applyEnComposing(snapshot));
     }
 
     private void onCandidateTap(final int listIndex) {
@@ -1148,6 +1206,7 @@ public class KanadeIme extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        enComposing.setLength(0);
         compositionTracker.reset();
         final int inputType = attribute == null ? 0 : attribute.inputType;
         final int options = attribute == null ? 0 : attribute.imeOptions;
@@ -1183,6 +1242,7 @@ public class KanadeIme extends InputMethodService {
     @Override
     public void onFinishInput() {
         super.onFinishInput();
+        enComposing.setLength(0);
         compositionTracker.reset();
         final int generation = ++fieldGeneration;
         clearCandidates();
@@ -1223,6 +1283,7 @@ public class KanadeIme extends InputMethodService {
 
     // セッションを捨てる(欄の世代を増やし、エンジンを入力なしに戻す)。
     private void resetSession() {
+        enComposing.setLength(0);
         compositionTracker.reset();
         final int generation = ++fieldGeneration;
         engineHandler.post(() -> {
