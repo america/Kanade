@@ -165,8 +165,12 @@ bool KanadeTextService::IsToggleKey(WPARAM wParam) const {
     if (wParam == kVkDbeSbcsChar || wParam == kVkDbeDbcsChar || wParam == VK_KANJI) {
         return true;
     }
-    // JIS 半角/全角 or Alt+`
+    // 英語配列向け: Alt+` または Ctrl+Space
     if (wParam == VK_OEM_3 && (GetKeyState(VK_MENU) & 0x8000) != 0) {
+        return true;
+    }
+    if (wParam == VK_SPACE && (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
+        (GetKeyState(VK_MENU) & 0x8000) == 0 && (GetKeyState(VK_SHIFT) & 0x8000) == 0) {
         return true;
     }
     return false;
