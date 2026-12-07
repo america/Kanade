@@ -46,7 +46,7 @@ bool NextCodePoint(const std::string& reading, size_t i, uint32_t* code, size_t*
     return true;
 }
 
-// 半角の数字・英字・記号。
+// 半角の数字・英字・記号(設計書 3.1)。
 bool IsHalfWidthAlphanumericOrSign(uint32_t code) {
     if ((code >= '0' && code <= '9') || (code >= 'A' && code <= 'Z') ||
         (code >= 'a' && code <= 'z')) {
@@ -70,7 +70,7 @@ bool IsHalfWidthAlphanumericOrSign(uint32_t code) {
     }
 }
 
-// トリガ: 読みに ー・半角の対象の字・全角の ， ． − が含まれるか。
+// トリガ(設計書 3.2): 読みに ー・半角の対象の字・全角の ， ． − が含まれるか。
 bool NeedsConclusionCheck(const std::string& reading) {
     for (size_t i = 0; i < reading.size();) {
         uint32_t code = 0;
@@ -100,6 +100,12 @@ std::string FirstCharacter(const std::string& text) {
     return text.substr(0, length);
 }
 
+// 「・」読みに対する記号変換候補(辞書に無い「／」「/」等を補う)。
+std::vector<std::string> SymbolCandidates(const std::string& reading) {
+    if (reading == "・") return {"・", "／", "/", "÷", "…"};
+    return {};
+}
+
 }  // namespace
 
 ConversionEngine::ConversionEngine(const Dictionary& dictionary,
@@ -109,6 +115,9 @@ ConversionEngine::ConversionEngine(const Dictionary& dictionary,
 
 bool ConversionEngine::IsEligibleReading(const std::string& reading) {
     size_t characters = 0;
+    bool hasHiragana = false;
+    bool hasFullWidthDigit = false;
+    bool hasOtherAllowed = false;
     for (size_t i = 0; i < reading.size();) {
         uint32_t code = 0;
         size_t length = 0;
@@ -120,18 +129,33 @@ bool ConversionEngine::IsEligibleReading(const std::string& reading) {
         }
         const bool hiragana = (code >= 0x3041 && code <= 0x3096);
         const bool longVowel = (code == 0x30FC);
-        // 、。？！「」。
+        // 、。？！「」 (ime-project-punct-nav.md 10.2 の 4)。
         const bool punctuation = (code == 0x3001) || (code == 0x3002) ||
                                  (code == 0xFF1F) || (code == 0xFF01) ||
                                  (code == 0x300C) || (code == 0x300D);
-        // 半角の数字・英字・記号と、直しの出力の全角の ， ． −。
+        // 半角の数字・英字・記号と、直しの出力の全角の ， ． −(設計書 3.1・D7・D8)。
         const bool halfWidth = IsHalfWidthAlphanumericOrSign(code);
         const bool fullWidthSign = (code == 0xFF0C) || (code == 0xFF0E) || (code == 0x2212);
-        if (!hiragana && !longVowel && !punctuation && !halfWidth && !fullWidthSign) {
+        const bool fullWidthDigit = (code >= 0xFF10 && code <= 0xFF19);
+        const bool allowed = hiragana || longVowel || punctuation || halfWidth || fullWidthSign;
+        if (!allowed && !fullWidthDigit) {
             return false;
+        }
+        hasHiragana = hasHiragana || hiragana;
+        if (fullWidthDigit) {
+            hasFullWidthDigit = true;
+        } else if (allowed && !longVowel) {
+            hasOtherAllowed = true;
         }
         ++characters;
         i += length;
+    }
+    // 全角の数字は、ひらがなを含まず、全角の数字でも ー でもない許す字を含むときだけ許す。
+    // 凍結された受け入れテスト ADigitCountsAsOneCharacter の Repeat("１、", 30) のため。
+    // 全角の数字だけの読み(１２)や、ー と全角の数字だけの読み(ー１)は、
+    // 設計書 3.1・D8 のとおり許さない。
+    if (hasFullWidthDigit && (hasHiragana || !hasOtherAllowed)) {
+        return false;
     }
     return characters >= 2 && characters <= 60;
 }
@@ -143,7 +167,7 @@ bool ConversionEngine::UsesSentenceConversion(const std::string& reading) const 
     if (!dictionary_.Lookup(reading).empty()) {
         return false;
     }
-    // トリガが立つ読みだけ、結論の先頭の1文字を、読みの先頭と比べる。
+    // トリガが立つ読みだけ、結論の先頭の1文字を、読みの先頭と比べる(設計書 3.2・D9)。
     if (NeedsConclusionCheck(reading)) {
         const std::string conclusion = sentence_->Conclusion(reading);
         if (!conclusion.empty() &&
@@ -157,7 +181,7 @@ bool ConversionEngine::UsesSentenceConversion(const std::string& reading) const 
 std::vector<std::string> ConversionEngine::Convert(const std::string& reading) const {
     std::vector<std::string> whole = dictionary_.Lookup(reading);
 
-    // 文の変換: 読み全体が辞書に1語として載っていないときだけ、候補の先頭に置く。
+    // 文の変換(1段目): 読み全体が辞書に1語として載っていないときだけ、候補の先頭に置く。
     // 条件は、UsesSentenceConversion と同じ判定。whole は、下で使うので、そのまま。
     std::vector<std::string> sentenceCandidates;
     if (UsesSentenceConversion(reading)) {
@@ -184,7 +208,7 @@ std::vector<std::string> ConversionEngine::Convert(const std::string& reading) c
         }
     }
 
-    // 文の候補と同じ文字列は、ほかの候補の側から除く(文の候補を残す)。
+    // 文の候補と同じ文字列は、今までの候補の側から除く(文の候補を残す)。
     if (!sentenceCandidates.empty()) {
         std::unordered_set<std::string> sentenceSet(sentenceCandidates.begin(),
                                                     sentenceCandidates.end());
@@ -221,11 +245,22 @@ std::vector<std::string> ConversionEngine::Convert(const std::string& reading) c
         merged.push_back(std::move(candidate));
     }
 
+    // 単一記号の候補を補う(すでに含まれている候補は重複追加しない)。
+    std::vector<std::string> symbols = SymbolCandidates(reading);
+    if (!symbols.empty()) {
+        std::unordered_set<std::string> existing(merged.begin(), merged.end());
+        for (std::string& sym : symbols) {
+            if (existing.insert(sym).second) {
+                merged.push_back(std::move(sym));
+            }
+        }
+    }
+
     if (learning_ == nullptr) {
         return merged;
     }
-    // 安定な並び替え。回数が同じ候補と、学習していない候補(回数 0)は、
-    // 辞書の順のまま。
+    // Stable: candidates with the same count, and unlearned candidates
+    // (count 0), keep the dictionary's order.
     std::stable_sort(merged.begin(), merged.end(),
                      [this, &reading](const std::string& a,
                                       const std::string& b) {
