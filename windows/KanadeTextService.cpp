@@ -160,7 +160,9 @@ void KanadeTextService::ResetState() {
 }
 
 bool KanadeTextService::IsToggleKey(WPARAM wParam) const {
-    if (wParam == VK_DBE_SBCSCHAR || wParam == VK_DBE_DBCSCHAR || wParam == VK_KANJI) {
+    constexpr WPARAM kVkDbeSbcsChar = 0xF3;  // 半角/全角 (SBCS)
+    constexpr WPARAM kVkDbeDbcsChar = 0xF4;  // 半角/全角 (DBCS)
+    if (wParam == kVkDbeSbcsChar || wParam == kVkDbeDbcsChar || wParam == VK_KANJI) {
         return true;
     }
     // JIS 半角/全角 or Alt+`
