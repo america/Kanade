@@ -60,7 +60,6 @@ target_link_libraries(kanade_tsf PRIVATE
     advapi32
     user32
     gdi32
-    msctf
     uuid
 )
 
