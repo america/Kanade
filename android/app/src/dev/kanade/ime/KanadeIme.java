@@ -113,6 +113,7 @@ public class KanadeIme extends InputMethodService {
     private final CompositionTracker compositionTracker = new CompositionTracker();
     // 英字モードの未確定文字列(下線付きで保持し、a⇄A は未確定中のみ有効。UI スレッドだけが触る)。
     private final StringBuilder enComposing = new StringBuilder();
+    private final EnglishSuggester englishSuggester = new EnglishSuggester();
 
     private final Runnable repeatTick = new Runnable() {
         @Override
@@ -144,6 +145,11 @@ public class KanadeIme extends InputMethodService {
             File dictDir = new File(filesDir, "dict");
             String version = readAssetText(DictionaryInstaller.VERSION_FILE);
             DictionaryInstaller.install(dictDir, version, getAssets()::open);
+            try (InputStream enIn = getAssets().open("en_words.txt")) {
+                englishSuggester.load(enIn);
+            } catch (IOException e) {
+                Log.w(TAG, "英語サジェスト辞書を読み込めない", e);
+            }
 
             System.loadLibrary("kanade");
             boolean ok = KanadeJni.nativeInitialize(
@@ -703,6 +709,7 @@ public class KanadeIme extends InputMethodService {
                 enComposing.append(text);
                 final String snapshot = enComposing.toString();
                 postToField(() -> applyEnComposing(snapshot));
+                updateEnglishSuggestions();
             } else {
                 commitEnComposing();
                 commitDirect(text);
@@ -762,6 +769,7 @@ public class KanadeIme extends InputMethodService {
                 enComposing.deleteCharAt(enComposing.length() - 1);
                 final String snapshot = enComposing.toString();
                 postToField(() -> applyEnComposing(snapshot));
+                updateEnglishSuggestions();
                 return;
             }
             if (keyKind == KanadeJni.KEY_ENTER) {
@@ -922,6 +930,7 @@ public class KanadeIme extends InputMethodService {
             return;
         }
         enComposing.setLength(0);
+        clearSuggestions();
         postToField(() -> {
             InputConnection connection = getCurrentInputConnection();
             if (connection != null) {
@@ -944,6 +953,55 @@ public class KanadeIme extends InputMethodService {
         enComposing.replace(lastIdx, lastIdx + 1, next);
         final String snapshot = enComposing.toString();
         postToField(() -> applyEnComposing(snapshot));
+        updateEnglishSuggestions();
+    }
+
+    private void updateEnglishSuggestions() {
+        if (suggestPanel == null) {
+            return;
+        }
+        if (inputMode != KeyLayout.EN || fieldSensitive || enComposing.length() == 0) {
+            clearSuggestions();
+            return;
+        }
+        String[] list = englishSuggester.suggest(enComposing.toString(), 5);
+        if (list.length == 0) {
+            clearSuggestions();
+            return;
+        }
+        suggestPanel.setVisibility(View.VISIBLE);
+        suggestPanel.removeAllViews();
+        SkinTheme s = skin();
+        for (final String word : list) {
+            Button button = new Button(this);
+            button.setText(word);
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            button.setAllCaps(false);
+            button.setSingleLine(true);
+            button.setPadding(dp(8), dp(4), dp(8), dp(4));
+            GradientDrawable sbg = new GradientDrawable();
+            sbg.setColor(s.candidateBg);
+            sbg.setCornerRadius(dp(6));
+            button.setBackground(sbg);
+            button.setTextColor(s.candidateText);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            sp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            button.setOnClickListener(view -> onEnglishSuggestionTap(word));
+            suggestPanel.addView(button, sp);
+        }
+    }
+
+    private void onEnglishSuggestionTap(final String word) {
+        enComposing.setLength(0);
+        clearSuggestions();
+        postToField(() -> {
+            InputConnection connection = getCurrentInputConnection();
+            if (connection != null) {
+                connection.commitText(word, 1);
+            }
+            compositionTracker.applied(true, false);
+        });
     }
 
     private void onCandidateTap(final int listIndex) {

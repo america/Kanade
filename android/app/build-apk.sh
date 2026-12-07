@@ -24,8 +24,8 @@ jar="${ANDROID_PLATFORM_JAR:-$sdk/platforms/android-36/android.jar}"
 ndk="${ANDROID_NDK_HOME:-$sdk/ndk/27.2.12479018}"
 keystore="${KANADE_KEYSTORE:-$HOME/.android/debug.keystore}"
 unsigned="${KANADE_UNSIGNED:-0}"
-version_code="${KANADE_VERSION_CODE:-3}"
-version_name="${KANADE_VERSION_NAME:-0.1.2}"
+version_code="${KANADE_VERSION_CODE:-2}"
+version_name="${KANADE_VERSION_NAME:-0.1.1}"
 
 needed_list=("$bt/aapt2" "$bt/d8" "$bt/zipalign" "$jar" "$ndk")
 if [ "$unsigned" != "1" ]; then
@@ -86,6 +86,7 @@ done
 
 # ---- assets(SKK 辞書・mozc.bin・id.def・版ファイル) ----
 cp "$root/data/SKK-JISYO.L" "$work/assets/SKK-JISYO.L"
+cp "$root/data/en_words.txt" "$work/assets/en_words.txt"
 cp "$work/mozc/mozc.bin" "$work/assets/mozc.bin"
 cp "$mozc/id.def" "$work/assets/id.def"
 python3 -I - "$work/assets" <<'PY'

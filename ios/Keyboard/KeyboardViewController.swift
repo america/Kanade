@@ -9,6 +9,8 @@ final class KeyboardViewController: UIInputViewController {
     private var lastCursorByte: Int = 0
     private var showingCandidates: Bool = false
     private var enComposing: String = ""
+    private let englishSuggester = EnglishSuggester()
+    private var currentEnSuggestions: [String] = []
 
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let bgImageView = UIImageView()
@@ -198,6 +200,7 @@ final class KeyboardViewController: UIInputViewController {
         let userDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path ?? ""
 
         engineQueue.async { [weak self] in
+            self?.englishSuggester.loadFromBundle()
             let ok = KanadeBridge.initialize(withDictionaryPath: skkPath,
                                              userDataDir: userDir,
                                              mozcDataDir: mozcDir)
@@ -237,6 +240,7 @@ final class KeyboardViewController: UIInputViewController {
             if KanadeLetterCase.toggle(ch) != nil {
                 enComposing.append(ch)
                 textDocumentProxy.setMarkedText(enComposing, selectedRange: NSRange(location: enComposing.utf16.count, length: 0))
+                updateEnglishSuggestions()
             } else {
                 commitEnComposing()
                 textDocumentProxy.insertText(ch)
@@ -270,6 +274,7 @@ final class KeyboardViewController: UIInputViewController {
                 } else {
                     textDocumentProxy.setMarkedText(enComposing, selectedRange: NSRange(location: enComposing.utf16.count, length: 0))
                 }
+                updateEnglishSuggestions()
             } else if currentMode == .kana && engineReady && !lastPreedit.isEmpty {
                 sendKey(kind: .backspace, text: nil)
             } else {
@@ -311,6 +316,43 @@ final class KeyboardViewController: UIInputViewController {
         guard !enComposing.isEmpty else { return }
         enComposing = ""
         textDocumentProxy.unmarkText()
+        clearEnglishSuggestions()
+    }
+
+    private func updateEnglishSuggestions() {
+        let isSensitive = textDocumentProxy.isSecureTextEntry == true
+        if currentMode != .en || isSensitive || enComposing.isEmpty {
+            clearEnglishSuggestions()
+            return
+        }
+        let items = englishSuggester.suggest(prefix: enComposing, limit: 6)
+        currentEnSuggestions = items
+        for v in candidateStack.arrangedSubviews {
+            candidateStack.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
+        let s = currentSkin
+        for (idx, word) in items.enumerated() {
+            let btn = UIButton(type: .system)
+            btn.setTitle("  \(word)  ", for: .normal)
+            btn.titleLabel?.font = .systemFont(ofSize: 16, weight: .regular)
+            btn.backgroundColor = s.candidateBg
+            btn.setTitleColor(s.candidateText, for: .normal)
+            btn.layer.cornerRadius = 6
+            btn.tag = idx
+            btn.accessibilityIdentifier = "en_sug"
+            btn.addTarget(self, action: #selector(handleCandidateTap(_:)), for: .touchUpInside)
+            candidateStack.addArrangedSubview(btn)
+        }
+    }
+
+    private func clearEnglishSuggestions() {
+        guard !currentEnSuggestions.isEmpty else { return }
+        currentEnSuggestions = []
+        for v in candidateStack.arrangedSubviews {
+            candidateStack.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
     }
 
     private func switchMode(to next: KanadeMode) {
@@ -352,6 +394,7 @@ final class KeyboardViewController: UIInputViewController {
             enComposing.removeLast()
             enComposing.append(toggled)
             textDocumentProxy.setMarkedText(enComposing, selectedRange: NSRange(location: enComposing.utf16.count, length: 0))
+            updateEnglishSuggestions()
         }
     }
 
@@ -431,9 +474,17 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func handleCandidateTap(_ sender: UIButton) {
-        guard engineReady else { return }
         feedback.impactOccurred()
         let idx = sender.tag
+        if sender.accessibilityIdentifier == "en_sug" {
+            guard idx >= 0, idx < currentEnSuggestions.count else { return }
+            let word = currentEnSuggestions[idx]
+            enComposing = ""
+            textDocumentProxy.insertText(word)
+            clearEnglishSuggestions()
+            return
+        }
+        guard engineReady else { return }
         if sender.accessibilityIdentifier == "sug" {
             engineQueue.async { [weak self] in
                 let out = KanadeBridge.selectSuggestion(at: idx)
