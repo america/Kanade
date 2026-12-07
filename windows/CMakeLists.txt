@@ -3,6 +3,8 @@ project(KanadeWindowsTSF LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# VC++ ランタイムを静的リンク(/MT)し、クリーンな Windows 11 でも単体で動くようにする
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(KANADE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
