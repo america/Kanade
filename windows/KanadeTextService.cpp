@@ -113,6 +113,10 @@ STDMETHODIMP KanadeTextService::ActivateEx(ITfThreadMgr* ptim, TfClientId tid, D
     ITfKeystrokeMgr* keystrokeMgr = nullptr;
     if (SUCCEEDED(threadMgr_->QueryInterface(IID_ITfKeystrokeMgr, reinterpret_cast<void**>(&keystrokeMgr))) && keystrokeMgr) {
         keystrokeMgr->AdviseKeyEventSink(clientId_, static_cast<ITfKeyEventSink*>(this), TRUE);
+        TF_PRESERVEDKEY pkCtrlSpace {VK_SPACE, TF_MOD_CONTROL};
+        keystrokeMgr->PreserveKey(clientId_, GUID_KanadePreservedCtrlSpace, &pkCtrlSpace, L"Kanade Ctrl+Space", 17);
+        TF_PRESERVEDKEY pkAltGrave {VK_OEM_3, TF_MOD_ALT};
+        keystrokeMgr->PreserveKey(clientId_, GUID_KanadePreservedAltGrave, &pkAltGrave, L"Kanade Alt+Grave", 16);
         keystrokeMgr->Release();
     }
 
@@ -132,6 +136,10 @@ STDMETHODIMP KanadeTextService::Deactivate() {
     if (threadMgr_) {
         ITfKeystrokeMgr* keystrokeMgr = nullptr;
         if (SUCCEEDED(threadMgr_->QueryInterface(IID_ITfKeystrokeMgr, reinterpret_cast<void**>(&keystrokeMgr))) && keystrokeMgr) {
+            TF_PRESERVEDKEY pkCtrlSpace {VK_SPACE, TF_MOD_CONTROL};
+            keystrokeMgr->UnpreserveKey(GUID_KanadePreservedCtrlSpace, &pkCtrlSpace);
+            TF_PRESERVEDKEY pkAltGrave {VK_OEM_3, TF_MOD_ALT};
+            keystrokeMgr->UnpreserveKey(GUID_KanadePreservedAltGrave, &pkAltGrave);
             keystrokeMgr->UnadviseKeyEventSink(clientId_);
             keystrokeMgr->Release();
         }
@@ -321,8 +329,24 @@ STDMETHODIMP KanadeTextService::OnKeyUp(ITfContext* /*pic*/, WPARAM /*wParam*/, 
     return S_OK;
 }
 
-STDMETHODIMP KanadeTextService::OnPreservedKey(ITfContext* /*pic*/, REFGUID /*rguid*/, BOOL* pfEaten) {
-    if (pfEaten) *pfEaten = FALSE;
+STDMETHODIMP KanadeTextService::OnPreservedKey(ITfContext* pic, REFGUID rguid, BOOL* pfEaten) {
+    if (!pfEaten) return E_INVALIDARG;
+    if (IsEqualGUID(rguid, GUID_KanadePreservedCtrlSpace) ||
+        IsEqualGUID(rguid, GUID_KanadePreservedAltGrave)) {
+        kanaMode_ = !kanaMode_;
+        if (!kanaMode_ && KanadeEngineHost::Instance().IsComposingOrCandidates() && pic) {
+            kanade::KeyInput enter {};
+            enter.kind = KeyKind::Enter;
+            kanade::SessionOutput out = KanadeEngineHost::Instance().ProcessKey(enter);
+            auto* session = new KanadeEditSession(this, pic, std::move(out));
+            HRESULT hrSession = S_OK;
+            pic->RequestEditSession(clientId_, session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hrSession);
+            session->Release();
+        }
+        *pfEaten = TRUE;
+        return S_OK;
+    }
+    *pfEaten = FALSE;
     return S_OK;
 }
 
