@@ -35,6 +35,7 @@ add_library(kanade_tsf SHARED
     CandidateWindow.cpp
     KanadeTextService.cpp
     DllMain.cpp
+    kanade.rc
     kanade_tsf.def
 )
 
