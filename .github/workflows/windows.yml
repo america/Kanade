@@ -1,0 +1,50 @@
+name: Build Windows TSF IME
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'windows/**'
+      - 'src/**'
+      - 'include/**'
+      - '.github/workflows/windows.yml'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure and build Windows TSF DLL (x64 Release)
+        run: |
+          cmake -S windows -B build-win -A x64
+          cmake --build build-win --config Release
+
+      - name: Fetch Mozc data and build mozc.bin
+        shell: bash
+        run: |
+          chmod +x scripts/fetch_mozc_data.sh
+          ./scripts/fetch_mozc_data.sh "$PWD/.mozc-data"
+          ./build-win/Release/build_mozc_bin.exe "$PWD/.mozc-data"
+
+      - name: Package Kanade-Windows-x64.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/dict | Out-Null
+          Copy-Item build-win/Release/kanade_tsf.dll dist/
+          Copy-Item data/SKK-JISYO.L dist/dict/
+          Copy-Item .mozc-data/mozc.bin dist/dict/
+          Copy-Item .mozc-data/id.def dist/dict/
+          Copy-Item windows/install.bat dist/
+          Copy-Item windows/uninstall.bat dist/
+          Copy-Item windows/README-Windows.txt dist/
+          Compress-Archive -Path dist/* -DestinationPath Kanade-Windows-x64.zip -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kanade-Windows-x64
+          path: Kanade-Windows-x64.zip

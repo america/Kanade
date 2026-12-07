@@ -16,14 +16,82 @@
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 // mozc.bin のマッピング。定義はヘッダの前方宣言と対応する、大域名前空間に置く
-// (無名の名前空間の型は、ヘッダの前方宣言と別の型になるため)。
+// (無名の名前空間の型は、ヘッダの前方宣言と別の型になるため。設計書 4.2 の注)。
 struct Mmap {
+#ifdef _WIN32
+    HANDLE file = INVALID_HANDLE_VALUE;
+    HANDLE mappingHandle = nullptr;
+    void* base = nullptr;
+    size_t size = 0;
+
+    ~Mmap() {
+        if (base != nullptr) {
+            UnmapViewOfFile(base);
+        }
+        if (mappingHandle != nullptr) {
+            CloseHandle(mappingHandle);
+        }
+        if (file != INVALID_HANDLE_VALUE) {
+            CloseHandle(file);
+        }
+    }
+
+    static std::unique_ptr<Mmap> Open(const std::string& path, std::string* error) {
+        int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+        if (wlen <= 0) {
+            if (error != nullptr) *error = "mozc.bin のパス変換に失敗";
+            return nullptr;
+        }
+        std::wstring wpath(static_cast<size_t>(wlen), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen);
+
+        HANDLE hFile = CreateFileW(
+            wpath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hFile == INVALID_HANDLE_VALUE) {
+            if (error != nullptr) *error = "mozc.bin を開けない";
+            return nullptr;
+        }
+        LARGE_INTEGER fsize {};
+        if (!GetFileSizeEx(hFile, &fsize) || fsize.QuadPart <= 0) {
+            if (error != nullptr) *error = "mozc.bin の大きさを取れないか空";
+            CloseHandle(hFile);
+            return nullptr;
+        }
+        HANDLE hMap = CreateFileMappingW(hFile, nullptr, PAGE_READONLY, 0, 0, nullptr);
+        if (hMap == nullptr) {
+            if (error != nullptr) *error = "mozc.bin のファイルマッピングを作れない";
+            CloseHandle(hFile);
+            return nullptr;
+        }
+        void* view = MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, 0);
+        if (view == nullptr) {
+            if (error != nullptr) *error = "mozc.bin を MapViewOfFile できない";
+            CloseHandle(hMap);
+            CloseHandle(hFile);
+            return nullptr;
+        }
+        std::unique_ptr<Mmap> m(new Mmap());
+        m->file = hFile;
+        m->mappingHandle = hMap;
+        m->base = view;
+        m->size = static_cast<size_t>(fsize.QuadPart);
+        return m;
+    }
+#else
     int fd = -1;
     void* base = nullptr;
     size_t size = 0;
@@ -83,17 +151,18 @@ struct Mmap {
         mapping->size = size;
         return mapping;
     }
+#endif
 };
 
 namespace {
 
-// 必須の12ファイル(この順に読む)。dictionary00〜09 の順は、読み込みの順。
+// 必須の12ファイル(この順に読む)。dictionary00〜09 の順は、読み込みの順(4.1)。
 constexpr const char* kIdDef = "id.def";
 constexpr const char* kConnection = "connection_single_column.txt";
 constexpr int kDictionaryFiles = 10;
 constexpr const char* kMozcBin = "mozc.bin";
 
-// mozc.bin の形式。
+// mozc.bin の形式(設計書 3.)。
 constexpr uint32_t kBinHeaderSize = 140;
 constexpr uint32_t kBinSectionCount = 6;
 constexpr uint64_t kBinFooterSize = 8;
@@ -107,7 +176,7 @@ bool StartsWith(const std::string& text, const std::string& prefix) {
 // id.def の「一般名詞」を表す品詞名の先頭。
 constexpr const char* kGeneralNounPrefix = "名詞,一般,*,*,*,*,*";
 
-// 任意の2ファイル。2つとも在るときだけ読む。
+// 任意の2ファイル(2段目の設計書 3.1)。2つとも在るときだけ読む。
 constexpr const char* kBoundaryDef = "boundary.def";
 constexpr const char* kSegmenterDef = "segmenter.def";
 
@@ -270,7 +339,7 @@ bool ParseInt(const std::string& text, int32_t* value) {
     }
 }
 
-// ヘッダの u32・u64 を読む(リトルエンディアン)。
+// ヘッダの u32・u64 を読む(リトルエンディアン。設計書 3.)。
 uint32_t ReadU32(const char* bytes) {
     uint32_t value = 0;
     std::memcpy(&value, bytes, sizeof(value));
@@ -302,7 +371,7 @@ std::unique_ptr<MozcData> MozcData::Load(const std::string& dir, std::string* er
         return nullptr;
     };
 
-    // 失敗したら nullptr と理由を返す(例外を投げない)。下の処理のどこで例外
+    // 設計書 5.1: 失敗したら nullptr と理由を返す(例外を投げない)。下の処理のどこで例外
     // (std::bad_alloc、std::length_error、std::stoll の std::invalid_argument など)が出ても、
     // ここで受けて、失敗にする。実際の読み込みは、LoadBody が行う。
     try {
@@ -324,7 +393,7 @@ std::unique_ptr<MozcData> LoadBody(
     const std::filesystem::path base(dir);
     std::error_code ec;
 
-    // mozc.bin が正規ファイルなら mmap 経路。正規ファイルでない(ディレクトリ・
+    // 設計書 2.1: mozc.bin が正規ファイルなら mmap 経路。正規ファイルでない(ディレクトリ・
     // 壊れたシンボリックリンク・その他)なら「無い」として文字の経路。
     const std::filesystem::path binPath = base / kMozcBin;
     if (std::filesystem::is_regular_file(binPath, ec) && !ec) {
@@ -337,7 +406,7 @@ std::unique_ptr<MozcData> LoadBody(
         const char* bytes = static_cast<const char*>(mapping->base);
         const uint64_t fileSize = static_cast<uint64_t>(mapping->size);
 
-        // 開くときの検査(語の表・読みの索引の中身は走査しない)。
+        // 設計書 3. の、開くときの検査(語の表・読みの索引の中身は走査しない)。
         if (fileSize < static_cast<uint64_t>(kBinHeaderSize) + kBinFooterSize) {
             return fail("mozc.bin: ヘッダより短い");
         }
@@ -411,7 +480,7 @@ std::unique_ptr<MozcData> LoadBody(
             return fail("mozc.bin: readingIndex 区間の大きさが違う");
         }
 
-        // boundary 区間。
+        // boundary 区間(設計書 3.)。
         const char* boundary = bytes + offsets[5];
         const uint64_t boundarySize = sizes[5];
         if (boundarySize < 8) {
@@ -485,7 +554,7 @@ std::unique_ptr<MozcData> LoadBody(
                 boundary + 8, static_cast<size_t>(statusLength));
         }
 
-        // id.def(一般名詞)は mozc.bin に入れず、ディレクトリから読む。
+        // id.def(一般名詞)は、mozc.bin に入れず、ディレクトリから今までどおり読む(設計書 2.2)。
         const std::filesystem::path idPath = base / kIdDef;
         if (!std::filesystem::is_regular_file(idPath, ec) || ec) {
             return fail("必要なファイルが無い: " + idPath.string());
@@ -516,7 +585,7 @@ std::unique_ptr<MozcData> LoadBody(
         return data;
     }
 
-    // ---- 文字の経路 ----
+    // ---- 文字の経路(今の読み込み + 索引の直し。設計書 2.3) ----
 
     // 12ファイルが全部あるか(空のファイルは、あるものとして扱う)。
     std::array<std::string, 2 + kDictionaryFiles> names;
@@ -541,7 +610,7 @@ std::unique_ptr<MozcData> LoadBody(
         const std::string text = ReadWholeFile(base / kConnection);
         IntegerReader reader(text);
         // N は int64 で読む。int32 に丸めると、4294967297 が 1 になって、値が足りなくても
-        // ちょうど合ってしまう。
+        // ちょうど合ってしまう(最終レビュー 2026-11-22 の必須1(b))。
         int64_t n64 = 0;
         if (!reader.Next64(&n64)) {
             return fail("つながり表の先頭行が整数でない");
@@ -557,7 +626,7 @@ std::unique_ptr<MozcData> LoadBody(
         // 値が足りるかを、N×N 個の領域を取る前に確かめる。1個の値は、最低でも「1文字+区切り
         // 1文字」(最後の1個だけ区切りが無い)なので、ファイル全体が 2×N×N-1 バイトより短ければ、
         // 値は N×N 個に足りない。これで、N が極端に大きいときの、巨大な reserve と out_of_memory
-        // を避ける。N の上限の固定値は使わない。
+        // を避ける。N の上限の固定値は使わない(最終レビュー 2026-11-22 の必須1(a))。
         const int64_t minimumBytes =
             expected > 0 ? 2 * expected - 1 : expected;
         if (static_cast<int64_t>(text.size()) < minimumBytes) {
@@ -718,7 +787,7 @@ std::unique_ptr<MozcData> LoadBody(
         }
     }
 
-    // サジェスト: entries_ の節へのポインタを、読みのバイト順に並べる。
+    // サジェストの段: entries_ の節へのポインタを、読みのバイト順に並べる(設計書 2.3)。
     // 読みの文字列も語の並びも写さない(entries_ の中の物を指すだけ)。entries_ は、これから先、
     // 変えない(find だけ)ので、再ハッシュの後も節へのポインタは有効。
     data->readingsOrdered_.reserve(data->entries_.size());
@@ -738,7 +807,7 @@ std::unique_ptr<MozcData> LoadBody(
 MozcData::WordList MozcData::Find(const std::string_view& reading) const {
     if (mmap_) {
         // 読みの索引を二分探索する。触った ReadingHead の位置と長さが範囲内かを確かめ、
-        // 外れていれば「その読みは無い」にする。
+        // 外れていれば「その読みは無い」にする(設計書 2.4)。
         const std::string key(reading);
         size_t low = 0;
         size_t high = readingCount_;

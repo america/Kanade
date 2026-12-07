@@ -1,0 +1,16 @@
+#pragma once
+
+#include <windows.h>
+
+// {9F4D6C2A-7B1E-4C8A-A312-6E8F0B4A1D01}
+static const CLSID CLSID_KanadeTextService = {
+    0x9f4d6c2a, 0x7b1e, 0x4c8a, {0xa3, 0x12, 0x6e, 0x8f, 0x0b, 0x4a, 0x1d, 0x01}
+};
+
+// {9F4D6C2A-7B1E-4C8A-A312-6E8F0B4A1D02}
+static const GUID GUID_KanadeProfile = {
+    0x9f4d6c2a, 0x7b1e, 0x4c8a, {0xa3, 0x12, 0x6e, 0x8f, 0x0b, 0x4a, 0x1d, 0x02}
+};
+
+extern HINSTANCE g_hInst;
+extern LONG g_dllRefCount;
