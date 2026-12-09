@@ -227,6 +227,10 @@ bool KanadeTextService::MapKeyToInput(WPARAM wParam, LPARAM lParam, kanade::KeyI
             if (!active) return false;
             outInput->kind = KeyKind::Tab;
             return true;
+        case VK_F7:
+            if (!active) return false;
+            outInput->kind = KeyKind::F7;
+            return true;
         default:
             break;
     }
