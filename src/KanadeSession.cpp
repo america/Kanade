@@ -12,7 +12,7 @@ namespace kanade {
 
 namespace {
 
-// UTF-8 の1文字の符号位置。壊れた並びは、そのバイトの値(fcitx5/Engine.cpp と同じ)。
+// UTF-8 の1文字の符号位置。壊れた並びは、そのバイトの値(fcitx5/Engine.cpp:60-84 と同じ)。
 uint32_t DecodeUtf8(const std::string& text, size_t index, size_t* next) {
     const auto* bytes = reinterpret_cast<const unsigned char*>(text.data()) + index;
     const size_t remaining = text.size() - index;
@@ -39,7 +39,7 @@ uint32_t DecodeUtf8(const std::string& text, size_t index, size_t* next) {
     return code;
 }
 
-// 英字を含む読みの変換(fcitx5/Engine.cpp と同じ)。辞書にも文の変換にも渡さず、
+// 英字を含む読みの変換(fcitx5/Engine.cpp:344-357 と同じ)。辞書にも文の変換にも渡さず、
 // 読みそのものを、1件の候補にする(learnable = false)。
 class SingleReadingSource : public SegmentCandidateSource {
 public:
@@ -54,7 +54,7 @@ private:
     std::string reading_;
 };
 
-// 上段の数字を、入力中の文字列に入れるときの全角の字(fcitx5/Engine.cpp と同じ)。
+// 上段の数字を、入力中の文字列に入れるときの全角の字(fcitx5/Engine.cpp:359-367 と同じ)。
 std::string FullWidthDigit(int digit) {
     static const char* kFullWidth[10] = {"０", "１", "２", "３", "４",
                                          "５", "６", "７", "８", "９"};
@@ -64,7 +64,7 @@ std::string FullWidthDigit(int digit) {
     return kFullWidth[digit];
 }
 
-// 数字キーの、かなのモードでの字(fcitx5/Engine.cpp と同じ)。テンキーは半角、上段は全角。
+// 数字キーの、かなのモードでの字(fcitx5/Engine.cpp:369-378 と同じ)。テンキーは半角、上段は全角。
 std::string DigitText(int digit, bool keypad) {
     if (keypad) {
         if (digit < 0 || digit > 9) {
@@ -83,7 +83,8 @@ KanadeSession::KanadeSession(const RomajiConverter& romaji,
                              LearningStore* learning,
                              std::string learningPath,
                              const Suggester* suggester)
-    : converter_(converter),
+    : romaji_(romaji),
+      converter_(converter),
       dictionary_(dictionary),
       learning_(learning),
       learningPath_(std::move(learningPath)),
@@ -106,14 +107,14 @@ void KanadeSession::Reset() {
 void KanadeSession::SetSensitive(bool sensitive) { sensitive_ = sensitive; }
 
 SessionOutput KanadeSession::ProcessKey(const KeyInput& input) {
-    // この関数は例外を外へ出さない(include/KanadeSession.h)。辞書・変換・学習・
+    // この関数は例外を外へ出さない(include/KanadeSession.h:61)。辞書・変換・学習・
     // 文字列の確保(std::bad_alloc など)が失敗しても、空の結果を返して呼び出し元を守る。
     try {
         committed_.clear();
 
         const InputMode currentMode = mode();
 
-        // fcitx5/Engine.cpp: 英字を含む入力中の Space は、末尾が空白でない、または
+        // fcitx5/Engine.cpp:1250-1264: 英字を含む入力中の Space は、末尾が空白でない、または
         // カーソルが末尾にないとき、空白を英字として足す(変換しない)。
         KeyInput decoded = input;
         if ((decoded.kind == KeyKind::Space || decoded.kind == KeyKind::ShiftSpace) &&
@@ -143,8 +144,9 @@ SessionOutput KanadeSession::ProcessKey(const KeyInput& input) {
     }
 }
 
-// 今の入力からサジェストを作り直す。変換中・秘匿の欄では出さない。
-// 個人用の辞書の更新(RefreshUserDictionary)はここでは呼ばない。
+// fcitx5/Engine.cpp:694-748 の写し(画面の部分を除く)。今の入力からサジェストを作り直す。
+// 変換中・秘匿の欄では出さない。個人用の辞書の RefreshUserDictionary は呼ばない
+// (Android には個人用の辞書を更新する画面が無いため。設計 D4)。
 void KanadeSession::RefreshSuggestions() {
     suggestions_.clear();
     if (suggester_ == nullptr || sensitive_ || session_ != nullptr) {
@@ -157,16 +159,18 @@ void KanadeSession::RefreshSuggestions() {
     suggestions_ = suggester_->Suggest(query);
 }
 
-// サジェストの index 番目を確定し、(読み, 表記)を学習する。
+// fcitx5/Engine.cpp:798-809 の写し。サジェストの index 番目を確定して、(読み, 表記)を学習する。
 SessionOutput KanadeSession::CommitSuggestion(size_t index) {
     // 範囲外(負の jint を size_t にした物を含む)と秘匿の欄では何もしない。
     if (sensitive_ || index >= suggestions_.size()) {
         return SessionOutput{};
     }
     const Suggestion suggestion = suggestions_[index];
-    if (learning_ != nullptr &&
-        learning_->Record(suggestion.reading, suggestion.surface) &&
-        !learningPath_.empty()) {
+    bool recorded = false;
+    if (!sensitive_ && learning_ != nullptr) {
+        recorded = learning_->Record(suggestion.reading, suggestion.surface);
+    }
+    if (recorded && !learningPath_.empty() && learning_ != nullptr) {
         learning_->Save(learningPath_);
     }
     CommitAndReset(suggestion.surface);
@@ -174,8 +178,8 @@ SessionOutput KanadeSession::CommitSuggestion(size_t index) {
     return BuildOutput(true);
 }
 
+// fcitx5/Engine.cpp:385-401 の写しに、かな(多バイトの text)を足したもの。
 // 1キー足す。Digit はテンキーなら半角、上段で英字のモードなら半角、それ以外は全角。
-// 多バイト文字(かな・全角)はそのまま入れる。
 void KanadeSession::AppendKey(Composition& c, const KeyInput& input) {
     if (input.kind == KeyKind::Digit) {
         if (input.keypad) {
@@ -207,10 +211,10 @@ void KanadeSession::AppendKey(Composition& c, const KeyInput& input) {
     c.InsertLiteral(input.text);
 }
 
-// 入力中の読みから文節の変換を始める。候補が無い1文節はその場で確定する。
+// fcitx5/Engine.cpp:524-557 の写し。
 void KanadeSession::StartConversion() {
     // 個人用の辞書を読んでおく(const 参照を借りているが、これはキャッシュの更新なので、
-    // 論理的には読み取りと同じ。fcitx5/Engine.cpp と同じ)。
+    // 論理的には読み取りと同じ。fcitx5/Engine.cpp:525 と同じ)。
     const_cast<Dictionary&>(dictionary_).RefreshUserDictionary();
 
     const std::string reading = composition_.Reading();
@@ -239,7 +243,7 @@ void KanadeSession::StartConversion() {
     session_ = std::move(session);
 }
 
-// フォーカス中の文節で index 番目の候補を選ぶ。最後の文節なら全文節を確定し、そうでなければ次へ進む。
+// fcitx5/Engine.cpp:599-616 の写し(画面の作り直しを除く)。
 void KanadeSession::ChooseInFocused(int index) {
     if (session_ == nullptr || !session_->Valid() || index < 0) {
         return;
@@ -256,7 +260,7 @@ void KanadeSession::ChooseInFocused(int index) {
     session_->FocusNext();
 }
 
-// 変換中の全文節を確定し、学習できる文節を記録して保存する。
+// fcitx5/Engine.cpp:618-639 の写し。
 void KanadeSession::CommitConversion() {
     if (session_ == nullptr || !session_->Valid()) {
         return;
@@ -279,14 +283,14 @@ void KanadeSession::CommitConversion() {
     CommitAndReset(text);
 }
 
-// 文字列を確定結果に置き、入力中と変換の状態を空にする。
+// fcitx5/Engine.cpp:641-651 の写し(画面の部分を除く)。
 void KanadeSession::CommitAndReset(const std::string& text) {
     committed_ = text;
     composition_.Clear();
     session_.reset();
 }
 
-// 変換中なら全文節を確定し、そうでなければ入力中の文字列を確定する。
+// fcitx5/Engine.cpp:1026-1038 の写し。外の候補リストが無いので、選択の同期は要らない。
 void KanadeSession::SyncSelectionAndCommit() {
     if (session_ != nullptr && session_->Valid()) {
         CommitConversion();
@@ -295,7 +299,7 @@ void KanadeSession::SyncSelectionAndCommit() {
     }
 }
 
-// 変換せずに確定した文字列の学習。
+// fcitx5/Engine.cpp:824-866 の写し。変換せずに確定した文字列の学習。
 bool KanadeSession::LearnTypedText(const std::string& text) {
     if (learning_ == nullptr) {
         return false;
@@ -342,14 +346,15 @@ bool KanadeSession::LearnTypedText(const std::string& text) {
     return true;
 }
 
+// fcitx5/Engine.cpp:885-890 の写し(サジェストを除く)。
 // カーソルの左の1文字を消して、変換を閉じる。変換中(Candidates)の Backspace・Delete は
-// KeyDispatch が CloseCandidates にするので、ここへは来ない(src/KeyDispatch.cpp)。
+// KeyDispatch が CloseCandidates にするので、ここへは来ない(src/KeyDispatch.cpp:118-124)。
 void KanadeSession::DeleteBeforeCursor() {
     composition_.Backspace();
     session_.reset();
 }
 
-// 変換中のフォーカス文節を動かす。
+// fcitx5/Engine.cpp:1185-1222 の写し(外の候補リストの同期と作り直しを除く)。
 void KanadeSession::FocusSegment(KeyAction action) {
     if (session_ == nullptr || !session_->Valid()) {
         return;
@@ -385,7 +390,7 @@ void KanadeSession::MoveCandidate(int (*move)(int, int)) {
     }
 }
 
-// 決まった KeyAction を状態に反映する。
+// fcitx5/Engine.cpp:892-1223 の写し(サジェストを除く)。
 void KanadeSession::PerformAction(KeyAction action, const KeyInput& input) {
     const std::string text = composition_.Preedit();
 
@@ -452,6 +457,18 @@ void KanadeSession::PerformAction(KeyAction action, const KeyInput& input) {
         }
         CommitAndReset(text);
         break;
+    case KeyAction::CommitKatakana:
+        {
+            const std::string reading = composition_.Reading();
+            const std::string katakana = romaji_.ToKatakana(reading);
+            if (!sensitive_ && learning_ != nullptr && !reading.empty()) {
+                if (learning_->Record(reading, katakana) && !learningPath_.empty()) {
+                    learning_->Save(learningPath_);
+                }
+            }
+            CommitAndReset(katakana);
+        }
+        break;
     case KeyAction::CommitSelected:
         SyncSelectionAndCommit();
         break;
@@ -489,7 +506,7 @@ void KanadeSession::PerformAction(KeyAction action, const KeyInput& input) {
         FocusSegment(action);
         break;
     default:
-        // サジェストのキー操作(ShowPredictions 等)は Android では使わないため何もしない。
+        // サジェスト専用の動作(この段では起きない)は、何もしない。
         break;
     }
 }

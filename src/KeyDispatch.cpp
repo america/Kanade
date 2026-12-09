@@ -1,8 +1,10 @@
 #include "../include/KeyDispatch.h"
 
-// キー操作表そのもの。4状態 × 21種類の84マス。
-// 状態とキーの種類は include/KeyDispatch.h を参照。
-// 同じ動きになるマスは、まとめて書いてある。
+// キー操作表(サジェストの段の設計書 ime-project-suggest.md 4.)そのもの。4状態 × 21種類の84マス。
+// 入力中の編集の段の3状態 × 17種類の51マスと、段2の42マスに、Delete・Home・End の9マス、
+// サジェストの段の23マス(Suggesting の20マスと、ほかの3状態の Tab・ShiftTab・ShiftEnter の9マス。
+// うち6マスは、下の畳んだ所のどれかと同じ)を足した。
+// 記号の段(spec.md 3.)で、Space・Digit・ShiftSpace のマスを変え、5マスを足した。
 // 例外は投げない。
 KeyAction DecideKeyAction(InputMode mode, KeyKind kind) {
     switch (mode) {
@@ -46,15 +48,17 @@ KeyAction DecideKeyAction(InputMode mode, KeyKind kind) {
             return KeyAction::MoveCursorHome;
         case KeyKind::End:
             return KeyAction::MoveCursorEnd;
-        // Tab は予測の一覧。候補が0件でも、握るだけ。
+        // サジェストの段(4.): Tab は予測の一覧。候補が0件でも、握るだけ。
         // ShiftTab・ShiftEnter は素通し(default)。
         case KeyKind::Tab:
             return KeyAction::ShowPredictions;
+        case KeyKind::F7:
+            return KeyAction::CommitKatakana;
         default:
             return KeyAction::PassThrough;
         }
     case InputMode::Suggesting:
-        // 入力中と同じ。ただし Tab・↓ は予測の一覧、Shift+Enter は窓の先頭の確定。
+        // 入力中と同じ。ただし Tab・↓ は予測の一覧、Shift+Enter は窓の先頭の確定(4.)。
         switch (kind) {
         case KeyKind::Letter:
             return KeyAction::AppendLetter;
@@ -86,7 +90,9 @@ KeyAction DecideKeyAction(InputMode mode, KeyKind kind) {
             return KeyAction::MoveCursorEnd;
         case KeyKind::ShiftEnter:
             return KeyAction::CommitFirstSuggestion;
-        // Up・PageDown・PageUp・ShiftTab・Other は素通し。
+        case KeyKind::F7:
+            return KeyAction::CommitKatakana;
+        // Up・PageDown・PageUp・Digit・ShiftTab・Other は素通し。
         default:
             return KeyAction::PassThrough;
         }
@@ -125,6 +131,8 @@ KeyAction DecideKeyAction(InputMode mode, KeyKind kind) {
             return KeyAction::FocusFirstSegment;
         case KeyKind::End:
             return KeyAction::FocusLastSegment;
+        case KeyKind::F7:
+            return KeyAction::CommitKatakana;
         default:
             return KeyAction::PassThrough;
         }

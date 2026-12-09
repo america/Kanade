@@ -1,7 +1,7 @@
 package dev.kanade.ime;
 
 // System.loadLibrary("kanade") のときに JNI_OnLoad が dev/kanade/ime/KanadeJni を
-// RegisterNatives する(kanade_jni.cpp)。名前とシグネチャは kanade_jni.cpp に合わせる。
+// RegisterNatives する(kanade_jni.cpp:452,471)。名前とシグネチャは kanade_jni.cpp:459-470 に合わせる。
 public final class KanadeJni {
     static {
         System.loadLibrary("kanade");
@@ -10,6 +10,8 @@ public final class KanadeJni {
     private KanadeJni() {}
 
     public static native boolean nativeInitialize(String dictionaryPath, String userDataDir, String mozcDataDir);
+
+    public static native String[] nativeConvert(String reading);
 
     public static native void nativeReset();
 
@@ -20,7 +22,7 @@ public final class KanadeJni {
     public static native KanadeOutput nativeSelectSuggestion(int index);
 
     // nativeProcessKey の第 1 引数 keyKind の値。include/KeyDispatch.h の enum class KeyKind の
-    // 並び(0 始まり)と同じ。
+    // 並び(0 始まり)と同じ。設計 4.4。
     public static final int KEY_LETTER = 0;      // Letter
     public static final int KEY_PUNCTUATION = 1; // Punctuation
     public static final int KEY_SPACE = 2;       // Space
@@ -41,5 +43,6 @@ public final class KanadeJni {
     public static final int KEY_SHIFTTAB = 17;
     public static final int KEY_SHIFTENTER = 18;
     public static final int KEY_SHIFTSPACE = 19;
-    public static final int KEY_OTHER = 20;      // Other
+    public static final int KEY_F7 = 20;         // F7(カタカナ一発変換)
+    public static final int KEY_OTHER = 21;      // Other
 }

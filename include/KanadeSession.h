@@ -16,10 +16,12 @@
 #include "Suggester.h"
 
 // Android の JNI から使う、入力・変換・候補選択・確定・バックスペースのセッション。
-// fcitx5 の Engine の状態遷移(fcitx5/Engine.cpp)を、fcitx5 にも JNI にも
-// 依存しない形に写したもの。
+// fcitx5 の Engine の状態遷移(fcitx5/Engine.cpp:1225-1273・892-1223)を、fcitx5 にも JNI にも
+// 依存しない形に写したもの。設計書: ~/.cache/factory/kanade-android/inputs/spec.md「3.2」。
+//
 // コアの型(KeyKind・InputMode・PreeditPart)は、グローバル名前空間(include/ に
 // namespace kanade は無い)。このファイルの中だけが namespace kanade。
+//
 // 不変条件: session_ が非 nullptr ⇔ 変換中(showingCandidates)。fcitx5 の Engine と同じ。
 
 namespace kanade {
@@ -53,6 +55,7 @@ public:
     // learning は「Load 済み」の入れ物を借りるだけ。KanadeSession は learning_->Load() を呼ばない
     // (Load は Initialize 側が済ませる。KanadeSession がするのは Record と、learningPath_ への Save だけ)。
     // suggester は借りるだけ(このセッションより長く生かす)。nullptr 可(サジェスト無し)。
+    // 既定 nullptr なので、既存の呼び出し(5引数)はそのまま通る。
     KanadeSession(const RomajiConverter& romaji,
                   const SegmentedConverter& converter,
                   const Dictionary& dictionary,
@@ -74,7 +77,8 @@ public:
 
     // 状態(テスト・JNI から読む)。
     const Composition& composition() const { return composition_; }
-    // 戻り値は Idle / Composing / Candidates の 3 状態(Suggesting は返さない)。
+    // 型は既存の InputMode(4 状態)。返す値は Idle / Composing / Candidates の 3 つだけ
+    // (Suggesting は返さない)。
     InputMode mode() const;
     bool showingCandidates() const { return session_ != nullptr; }
     const ConversionSession* session() const { return session_.get(); }
@@ -94,6 +98,7 @@ private:
     void RefreshSuggestions();
     SessionOutput BuildOutput(bool consumed);
 
+    const RomajiConverter& romaji_;
     const SegmentedConverter& converter_;
     const Dictionary& dictionary_;
     LearningStore* learning_;      // 借りるだけ(Load 済み)。nullptr 可

@@ -1,11 +1,13 @@
 // CandidateBuilder の受け入れテスト。
+// 仕様は ~/Documents/Obsidian/LifeVault/22_設計書/ime-project-punct-nav.md「4. CandidateBuilder」を参照。
+//
 // BuildCandidates は、辞書の候補(学習による並び替えのあと)に、カタカナの候補を足して、
 // 候補一覧の並びを決める。9件への切り詰めはしない。
-// 1ページは9件。カタカナの固定の枠は無い。
+// 2026-11-26 に書き直した(ime-project-edit.md 5-1・5-5。5.5 の規則): 1ページ9件。カタカナの固定枠は無い。
 //   - 辞書の候補は、渡された順に、全部並べる。
 //   - カタカナがあれば、辞書の候補の全部のあと(最後)に、1件足す。
 //   - 辞書の候補に、カタカナと同じ文字列があれば、足さない(辞書の候補が、元の位置に残る)。
-//   - learnable: 足したカタカナだけ false。
+//   - learnable: 辞書の候補も足したカタカナもすべて true。
 
 #include "../include/CandidateBuilder.h"
 
@@ -70,17 +72,17 @@ TEST(CandidateBuilderTest, NoDictionaryAndNoKatakanaGivesEmpty) {
     EXPECT_TRUE(BuildCandidates({}, "").empty());
 }
 
-TEST(CandidateBuilderTest, NoDictionaryGivesOnlyKatakanaNotLearnable) {
+TEST(CandidateBuilderTest, NoDictionaryGivesOnlyKatakanaLearnable) {
     std::vector<CandidateEntry> result = BuildCandidates({}, kKatakana);
     ASSERT_EQ(result.size(), 1u);
     EXPECT_EQ(result[0].text, kKatakana);
-    EXPECT_FALSE(result[0].learnable);
+    EXPECT_TRUE(result[0].learnable);
 }
 
 TEST(CandidateBuilderTest, ThreeDictionaryCandidatesPutKatakanaAtTheEnd) {
     std::vector<CandidateEntry> result = BuildCandidates(Dict(3), kKatakana);
     EXPECT_EQ(Texts(result), (Texts_t{"d1", "d2", "d3", kKatakana}));
-    EXPECT_EQ(NotLearnableIndexes(result), (Indexes{3}));
+    EXPECT_TRUE(NotLearnableIndexes(result).empty());
 }
 
 TEST(CandidateBuilderTest, EightDictionaryCandidatesPutKatakanaAtTheEnd) {
@@ -88,7 +90,7 @@ TEST(CandidateBuilderTest, EightDictionaryCandidatesPutKatakanaAtTheEnd) {
     ASSERT_EQ(result.size(), 9u);
     EXPECT_EQ(result[7].text, "d8");
     EXPECT_EQ(result[8].text, kKatakana);
-    EXPECT_EQ(NotLearnableIndexes(result), (Indexes{8}));
+    EXPECT_TRUE(NotLearnableIndexes(result).empty());
 }
 
 TEST(CandidateBuilderTest, NineDictionaryCandidatesPutKatakanaLast) {
@@ -96,7 +98,7 @@ TEST(CandidateBuilderTest, NineDictionaryCandidatesPutKatakanaLast) {
     EXPECT_EQ(Texts(result),
               (Texts_t{"d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9",
                        kKatakana}));
-    EXPECT_EQ(NotLearnableIndexes(result), (Indexes{9}));
+    EXPECT_TRUE(NotLearnableIndexes(result).empty());
 }
 
 TEST(CandidateBuilderTest, KatakanaFollowsTheTenthDictionaryCandidate) {
@@ -104,7 +106,7 @@ TEST(CandidateBuilderTest, KatakanaFollowsTheTenthDictionaryCandidate) {
     EXPECT_EQ(Texts(result),
               (Texts_t{"d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9",
                        "d10", kKatakana}));
-    EXPECT_EQ(NotLearnableIndexes(result), (Indexes{10}));
+    EXPECT_TRUE(NotLearnableIndexes(result).empty());
 }
 
 // 辞書25件 → 26件(9 + 9 + 8)。辞書の順のまま、カタカナは最後。
@@ -115,10 +117,10 @@ TEST(CandidateBuilderTest, TwentyFiveDictionaryCandidatesPutKatakanaLast) {
         EXPECT_EQ(result[i].text, "d" + std::to_string(i + 1)) << "index " << i;
     }
     EXPECT_EQ(result[25].text, kKatakana);
-    EXPECT_EQ(NotLearnableIndexes(result), (Indexes{25}));
+    EXPECT_TRUE(NotLearnableIndexes(result).empty());
 }
 
-// 辞書の候補は1件も落とさない。
+// 切り詰めをやめたので、辞書の候補は1件も落ちない。
 TEST(CandidateBuilderTest, NoDictionaryCandidateIsDroppedForLargeLists) {
     std::vector<CandidateEntry> result = BuildCandidates(Dict(1000), kKatakana);
     ASSERT_EQ(result.size(), 1001u);
@@ -139,7 +141,8 @@ TEST(CandidateBuilderTest, WithoutKatakanaTheDictionaryIsReturnedAsIs) {
     }
 }
 
-// カタカナが無いときは、9件を超えても切り詰めない。
+// カタカナが無いときは、9件を超えても切り詰めない(今は、カタカナが付かない読みだけ
+// 切り詰められていなかった。切り詰めは、全部やめる)。
 TEST(CandidateBuilderTest, WithoutKatakanaNothingIsTruncated) {
     EXPECT_EQ(BuildCandidates(Dict(25), "").size(), 25u);
 }
@@ -149,7 +152,7 @@ TEST(CandidateBuilderTest, WithoutKatakanaNothingIsTruncated) {
 // ---------------------------------------------------------------------------
 
 // 辞書の候補に、カタカナと同じ文字列があれば、カタカナは足さない。辞書の候補が、元の位置に残り、
-// learnable=true。
+// learnable=true(5.5 の 3.)。
 TEST(CandidateBuilderTest, KatakanaEqualToADictionaryCandidateIsNotAdded) {
     std::vector<std::string> dict = {"d1", "d2", kKatakana};
     std::vector<CandidateEntry> result = BuildCandidates(dict, kKatakana);
@@ -165,7 +168,7 @@ TEST(CandidateBuilderTest, SameStringBeyondTheFirstPageIsNotAddedEither) {
     EXPECT_TRUE(NotLearnableIndexes(result).empty());
 }
 
-// 辞書に同じ語が重複していても、除かない。
+// 辞書に同じ語が重複していても、除かない(ime-project.md §2.3 と同じ方針)。
 TEST(CandidateBuilderTest, DuplicateDictionaryCandidatesAreKept) {
     std::vector<std::string> dict = {"a", "a", "b"};
     std::vector<CandidateEntry> result = BuildCandidates(dict, kKatakana);
@@ -210,12 +213,8 @@ TEST_P(CandidateBuilderPropertyTest, LayoutFollowsTheRules) {
     }
     EXPECT_EQ(withoutKatakana, dict);
 
-    // 4. learnable=false は、足したカタカナだけ
-    if (hasKatakana) {
-        EXPECT_EQ(NotLearnableIndexes(result), (Indexes{katakanaIndex}));
-    } else {
-        EXPECT_TRUE(NotLearnableIndexes(result).empty());
-    }
+    // 4. すべての候補が learnable=true
+    EXPECT_TRUE(NotLearnableIndexes(result).empty());
 }
 
 INSTANTIATE_TEST_SUITE_P(

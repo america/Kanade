@@ -1,8 +1,13 @@
-// KanadeSession(状態遷移)のテスト。
-// fcitx5 の Engine の状態遷移
-// (fcitx5/Engine.cpp)を、fcitx5 にも JNI にも依存しない形に写したもの。
+// Android の JNI セッション(工程 01 設計)の受け入れテスト(L1): KanadeSession(状態遷移)。
+// 仕様は ~/opencode-reports/spec-draft.md「3.2」。fcitx5 の Engine の状態遷移
+// (fcitx5/Engine.cpp:1225-1273・892-1223)を、fcitx5 にも JNI にも依存しない形に写したもの。
+//
 // 一時 SKK 辞書(ねこ /猫/寝子/)と、リポジトリにある test/data/mozc_mini(文節分割のテストだけ)を使う
-// (test/SegmentedConverter_test.cpp と同じ形)。
+// (test/SegmentedConverter_test.cpp:227-248 と同じ形)。
+//
+// この段(工程 01)では KanadeSession.h/.cpp がまだ無いので、実行するとビルドに失敗する
+// (工程 02 で実装を作れば通る)。実行して合格したとは書かない。
+//
 // 注意: test/data/mozc_mini は相対パス。リポジトリの根をカレントディレクトリにして実行する
 // (test/SegmentedConverter_test.cpp・test/AndroidBuild_test.cpp と同じ。build.sh が
 // ./build/test/runTests を根から呼ぶ)。
@@ -259,7 +264,7 @@ TEST_F(KanadeSessionTest, EscapeClosesCandidatesThenClearsOnSecondEscape) {
 
 // 「ほんがすいたい」は、test/data/mozc_mini の最良経路が 翻 + が + 吸い + たい で、
 // segmenter.def の規則により「ほんが」(表記 翻が)と「すいたい」(表記 吸いたい)の 2 文節に切れる。
-// 根拠は test/SegmentedConverter_test.cpp(参照実装 tools/segment_reference.py で計算)。
+// 根拠は test/SegmentedConverter_test.cpp:107-115・312-319(参照実装 tools/segment_reference.py で計算)。
 // cursorByte は、1 文節目の表記「翻が」(6 バイト)までを指すバイト位置。
 TEST_F(KanadeSessionTest, LeftAndRightMoveTheSegmentFocus) {
     ASSERT_NO_FATAL_FAILURE(Build(kDefaultSkk, /*withAnalyzer=*/true, /*withRules=*/true));
@@ -536,4 +541,31 @@ TEST_F(KanadeSessionTest, LetterDuringCandidatesCommitsAndAppends) {
     EXPECT_EQ(out.committed, "猫");
     EXPECT_EQ(out.preedit, "あ");
     EXPECT_FALSE(session_->showingCandidates());
+}
+
+TEST_F(KanadeSessionTest, F7CommitsKatakanaAndLearnsIt) {
+    ASSERT_NO_FATAL_FAILURE(Build());
+    // 入力なし時は素通し
+    EXPECT_FALSE(Key(KeyKind::F7).consumed);
+
+    // 入力中に F7 で一発カタカナ確定＋学習
+    TypeKana("ねこ");
+    const SessionOutput out = Key(KeyKind::F7);
+    EXPECT_TRUE(out.consumed);
+    EXPECT_EQ(out.committed, "ネコ");
+    EXPECT_EQ(out.preedit, "");
+    EXPECT_FALSE(session_->showingCandidates());
+    EXPECT_EQ(learning_.Count("ねこ", "ネコ"), 1u);
+
+    // 学習済みなので次回変換時は先頭が「ネコ」
+    TypeKana("ねこ");
+    const SessionOutput conv = Space();
+    ASSERT_FALSE(conv.candidates.empty());
+    EXPECT_EQ(conv.candidates[0], "ネコ");
+
+    // 変換中の F7 でも一発カタカナ確定
+    const SessionOutput out2 = Key(KeyKind::F7);
+    EXPECT_TRUE(out2.consumed);
+    EXPECT_EQ(out2.committed, "ネコ");
+    EXPECT_EQ(learning_.Count("ねこ", "ネコ"), 2u);
 }

@@ -2,11 +2,11 @@
 
 #include <algorithm>
 
-// 辞書の候補(学習で並び替え済み)に、カタカナを足す。
+// 辞書の候補に、カタカナを足す。
 //   - katakana が空: 辞書の候補だけ。すべて learnable = true。
 //   - katakana が辞書の候補のどれかと同じ文字列: 足さない(その候補が元の位置に残る)。
 //   - それ以外: 辞書の候補を、渡された順に全部並べたあと(最後)に、カタカナを1件足す。
-// learnable = false は、足したカタカナの1件だけ。
+// 足したカタカナも learnable = true とし、選択時に学習対象にする。
 std::vector<CandidateEntry> BuildCandidates(
     const std::vector<std::string>& dictionaryCandidates,
     const std::string& katakana) {
@@ -20,7 +20,7 @@ std::vector<CandidateEntry> BuildCandidates(
     if (!katakana.empty() &&
         std::find(dictionaryCandidates.begin(), dictionaryCandidates.end(),
                   katakana) == dictionaryCandidates.end()) {
-        entries.push_back({katakana, false});
+        entries.push_back({katakana, true});
     }
 
     return entries;

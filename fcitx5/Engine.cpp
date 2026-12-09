@@ -20,11 +20,11 @@ namespace kanade {
 
 namespace {
 
-// 辞書は、アドオンのデータのフォルダにインストールする。
+// The dictionary is installed alongside the addon's data directory.
 const char *kDictionaryPath = "/usr/share/fcitx5/kanade/SKK-JISYO.L";
 
-// 辞書のパス: KANADE_DICTIONARY が空でなく指定されていればそれ、
-// そうでなければインストールした辞書。
+// The dictionary path: KANADE_DICTIONARY if it is set and not empty,
+// otherwise the installed dictionary.
 std::string DictionaryPathFromEnvironment() {
     const char *path = std::getenv("KANADE_DICTIONARY");
     if (path != nullptr && path[0] != '\0') {
@@ -33,9 +33,9 @@ std::string DictionaryPathFromEnvironment() {
     return kDictionaryPath;
 }
 
-// 学習データの保存先。DictionaryPathFromEnvironment() と同じで、
-// ここは環境変数を読むだけ。どこにするかは
-// LearningStore::DefaultPath() が決める。
+// Where learning data is saved. Along with DictionaryPathFromEnvironment(),
+// this reads the environment; the decision itself lives in
+// LearningStore::DefaultPath().
 std::string LearningPathFromEnvironment() {
     const char *xdg = std::getenv("XDG_DATA_HOME");
     const char *home = std::getenv("HOME");
@@ -43,8 +43,8 @@ std::string LearningPathFromEnvironment() {
                                       home != nullptr ? home : "");
 }
 
-// 文の変換のデータ(Mozc)の場所: KANADE_MOZC_DATA が空でなく指定されていれば
-// それ、そうでなければ MozcData::DefaultDir() が決める場所。
+// Where the sentence conversion data (Mozc) is: KANADE_MOZC_DATA if it is
+// set and not empty, otherwise the place that MozcData::DefaultDir() decides.
 std::string MozcPathFromEnvironment() {
     const char *path = std::getenv("KANADE_MOZC_DATA");
     if (path != nullptr && path[0] != '\0') {
@@ -83,9 +83,10 @@ uint32_t DecodeUtf8(const std::string &text, size_t index, size_t *next) {
     return code;
 }
 
-// 上段とテンキーの数字を、候補の番号の表示で使う 1 2 3 4 5 6 7 8 9 0 の順に
-// 並べたもの。上段の数字と、テンキー(KP_*)の同じ数字を組にする。
-// テンキーは、別の keysym を送るため。
+// Numbers on the top row and on the numpad, in the 1 2 3 4 5 6 7 8 9 0
+// order used by the selection labels. Each entry pairs the top-row digit
+// with its numpad (KP_*) equivalent, since a physical numpad key sends a
+// different keysym.
 const fcitx::KeySym kDigitKeys[10][2] = {
     {FcitxKey_1, FcitxKey_KP_1}, {FcitxKey_2, FcitxKey_KP_2},
     {FcitxKey_3, FcitxKey_KP_3}, {FcitxKey_4, FcitxKey_KP_4},
@@ -94,8 +95,8 @@ const fcitx::KeySym kDigitKeys[10][2] = {
     {FcitxKey_9, FcitxKey_KP_9}, {FcitxKey_0, FcitxKey_KP_0},
 };
 
-// 数字キーの数字(0〜9)。数字キーでなければ -1。テンキー(KP_*)のときは
-// `keypad` を立てる。
+// The digit (0-9) of a digit key, or -1. `keypad` is set when the key is a
+// numpad key (KP_*).
 int DigitOf(const fcitx::Key &key, bool *keypad) {
     for (size_t i = 0; i < sizeof(kDigitKeys) / sizeof(kDigitKeys[0]); ++i) {
         if (key.check(kDigitKeys[i][0])) {
@@ -114,19 +115,20 @@ int DigitOf(const fcitx::Key &key, bool *keypad) {
     return -1;
 }
 
-// fcitx5 のキーを、KeyDispatch が要る形に変える。調べる順は決まっている。
-// `rawKey` は CapsLock にだけ使う。key() には CapsLock が無い。
+// Converts an fcitx5 key into what KeyDispatch needs. The order of the
+// checks is fixed by the design document (2.3, ime-project-edit.md 4.2).
+// `rawKey` is used only for CapsLock (4-5): key() has no CapsLock.
 DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
     DecodedKey decoded;
 
-    // Ctrl・Alt・Super を押しているキーは、いつもアプリに渡す。
+    // Keys with Ctrl, Alt or Super always go through to the application.
     if (key.states().testAny(fcitx::KeyStates{
             fcitx::KeyState::Ctrl, fcitx::KeyState::Alt,
             fcitx::KeyState::Super})) {
         return decoded;
     }
 
-    // CapsLock が付いた英字は、素通し。key() には届かないので、rawKey() で見る。
+    // CapsLock が付いた英字は、素通し(4-5)。key() には届かないので、rawKey() で見る。
     const bool capsLock = rawKey.states().test(fcitx::KeyState::CapsLock);
 
     if (!capsLock && key.isSimple() && key.sym() >= FcitxKey_a &&
@@ -136,15 +138,15 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
         return decoded;
     }
 
-    // 大文字: Shift は key() では取り除かれる。Ctrl・Alt・Super は上で除いた。
+    // 大文字(4-1・4-2): Shift は key() では取り除かれる。Ctrl・Alt・Super は上で除いた。
     if (!capsLock && key.sym() >= FcitxKey_A && key.sym() <= FcitxKey_Z) {
         decoded.kind = KeyKind::Letter;
         decoded.letter = static_cast<char>(key.sym());
         return decoded;
     }
 
-    // , . ? ! [ ] は、入力中の文字列に入る(句読点)。
-    // 句読点以外の記号も、同じように入れる。`/` は中黒、
+    // , . ? ! [ ] は、入力中の文字列に入る(句読点。Stage B)。
+    // 記号の段(spec.md 2.・3.)で、句読点以外の記号も、同じように入れる。`/` は中黒、
     // `\`(と yen)は ￥、`'` と `"` は閉じ側。テンキーの記号は、半角の1文字。
     // Shift は許可する(? と ! が付いて届く)。CapsLock・NumLock は無視する。
     const fcitx::KeySym sym = key.sym();
@@ -212,7 +214,7 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
         }
     }
 
-    // 長音: 修飾キーなしの `-` は、入力なしでも、
+    // 長音(ime-project-chars.md 3.9): 修飾キーなしの `-` は、入力なしでも、
     // 入力中でも、バッファに入る(a〜z と同じ)。テンキーの `-` は対象外。
     if (key.check(FcitxKey_minus)) {
         decoded.kind = KeyKind::Letter;
@@ -220,9 +222,9 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
         return decoded;
     }
 
-    // Space と Shift+Space。Shift は、key() では取り除かれる
+    // Space と Shift+Space(記号の段。spec.md 3.)。Shift は、key() では取り除かれる
     // ことがあるので、rawKey() で見る(Shift+Enter と同じ)。
-    // Shift が無いときは key.check(FcitxKey_space) で判定する。Ctrl・Alt・
+    // Shift が無いときは、今までの判定(key.check(FcitxKey_space))のまま。Ctrl・Alt・
     // Super は上で除いてあるので、Repeat や Mod5 が rawKey() に残っていても、Space と
     // して扱う(押し続けた Space が、2回目からアプリへ素通しにならないようにする)。
     // Shift が付いているときは、Shift・CapsLock・NumLock 以外の状態が key() に残って
@@ -258,8 +260,8 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
         decoded.kind = KeyKind::PageUp;
         return decoded;
     }
-    // 入力中はカーソル移動、変換中は文節のフォーカス移動。無印の Left・Right だけを判定する
-    // (Shift+←→ は、ここでは判定しない。Shift 付きは check(FcitxKey_Left) に当たらない)。
+    // 段2(4.7): 変換中だけ文節のフォーカスを動かす。無印の Left・Right だけを判定する
+    // (段3の Shift+←→ は、ここでは判定しない。Shift 付きは check(FcitxKey_Left) に当たらない)。
     if (key.check(FcitxKey_Left)) {
         decoded.kind = KeyKind::Left;
         return decoded;
@@ -268,7 +270,7 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
         decoded.kind = KeyKind::Right;
         return decoded;
     }
-    // 入力中の編集: Delete・Home・End。Shift 付きは、ここに当たらない(素通し)。
+    // 入力中の編集の段(3.4): Delete・Home・End。Shift 付きは、ここに当たらない(素通し)。
     if (key.check(FcitxKey_Delete)) {
         decoded.kind = KeyKind::Delete;
         return decoded;
@@ -293,8 +295,9 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
 
     if (key.sym() == FcitxKey_Return || key.sym() == FcitxKey_KP_Enter ||
         key.sym() == FcitxKey_KP_Separator) {
-        // Shift+Enter(窓の先頭を確定)と、Enter。Shift は、key() では取り除かれるので、
-        // rawKey() で見る(CapsLock と同じ)。テンキーの Enter と KP_Separator も同じ扱い。
+        // 4.: Shift+Enter(窓の先頭を確定)と、Enter。Shift は、key() では取り除かれるので、
+        // rawKey() で見る(CapsLock と同じ)。テンキーの Enter と KP_Separator も、同じ
+        // (記号の段。spec.md 3.・4. の 7.)。
         const fcitx::KeyStates allowed{fcitx::KeyState::CapsLock, fcitx::KeyState::NumLock};
         const bool shift = rawKey.states().test(fcitx::KeyState::Shift);
         const bool other = rawKey.states().unset(allowed | fcitx::KeyState::Shift) !=
@@ -303,7 +306,7 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
         return decoded;
     }
     if (key.sym() == FcitxKey_Tab || rawKey.sym() == FcitxKey_ISO_Left_Tab) {
-        // Tab と Shift+Tab。実機の Shift+Tab は、ISO_Left_Tab と Shift で届く。
+        // 4.: Tab と Shift+Tab。実機の Shift+Tab は、ISO_Left_Tab と Shift で届く。
         const fcitx::KeyStates allowed{fcitx::KeyState::CapsLock, fcitx::KeyState::NumLock};
         const bool shift = rawKey.states().test(fcitx::KeyState::Shift) ||
                            rawKey.sym() == FcitxKey_ISO_Left_Tab;
@@ -320,6 +323,10 @@ DecodedKey DecodeKey(const fcitx::Key &key, const fcitx::Key &rawKey) {
         decoded.kind = KeyKind::Backspace;
         return decoded;
     }
+    if (key.check(FcitxKey_F7)) {
+        decoded.kind = KeyKind::F7;
+        return decoded;
+    }
 
     return decoded;
 }
@@ -329,7 +336,7 @@ InputMode ModeOf(const EngineState *state) {
         return InputMode::Candidates;
     }
     if (state->suggestions != nullptr) {
-        // サジェストの窓(選択なし)が出ている。予測の一覧は、変換の候補と同じ扱い。
+        // サジェストの窓(選択なし)が出ている。予測の一覧は、変換の候補と同じ扱い(4.)。
         if (state->suggestions->predictions) {
             return InputMode::Candidates;
         }
@@ -338,7 +345,7 @@ InputMode ModeOf(const EngineState *state) {
     return state->composition.Empty() ? InputMode::Idle : InputMode::Composing;
 }
 
-// 英字を含む読みの変換。辞書にも文の変換にも渡さず、
+// 英字を含む読みの変換(ime-project-edit.md 4.2 の5)。辞書にも文の変換にも渡さず、
 // 読みそのものを、1件の候補にする(learnable = false)。
 class SingleReadingSource : public SegmentCandidateSource {
 public:
@@ -353,7 +360,7 @@ private:
     std::string reading_;
 };
 
-// 上段の数字を、入力中の文字列に入れるときの全角の字。
+// 上段の数字を、入力中の文字列に入れるときの全角の字(5.6)。
 std::string FullWidthDigit(int digit) {
     static const char *kFullWidth[10] = {"０", "１", "２", "３", "４",
                                          "５", "６", "７", "８", "９"};
@@ -363,7 +370,7 @@ std::string FullWidthDigit(int digit) {
     return kFullWidth[digit];
 }
 
-// 数字キーの、かなのモードでの字。テンキーは半角、上段は全角。
+// 数字キーの、かなのモードでの字(記号の段。spec.md 3.)。テンキーは半角、上段は全角。
 std::string DigitText(int digit, bool keypad) {
     if (keypad) {
         if (digit < 0 || digit > 9) {
@@ -374,7 +381,7 @@ std::string DigitText(int digit, bool keypad) {
     return FullWidthDigit(digit);
 }
 
-// AppendLetter・CommitSelectedThenAppend の「1キー足す」。
+// AppendLetter・CommitSelectedThenAppend の「1キー足す」(記号の段。spec.md 3.)。
 //   Digit: テンキー → 半角。上段で英字のモード → 半角の数字(英字のセル)。
 //          それ以外 → 全角。
 //   Punctuation で keypad: 半角の1文字。
@@ -397,7 +404,7 @@ void AppendKey(Composition &composition, const DecodedKey &decoded) {
     composition.Type(decoded.letter);
 }
 
-// 文節の候補1つ。表記と、一覧(全体)の中の添字を持つ。選ぶと onSegmentCandidateSelected。
+// 文節の候補1つ(4.9)。表記と、一覧(全体)の中の添字を持つ。選ぶと onSegmentCandidateSelected。
 class SegmentCandidateWord : public fcitx::CandidateWord {
 public:
     SegmentCandidateWord(Engine *engine, std::string word, int index)
@@ -406,8 +413,8 @@ public:
           index_(index) {}
 
     void select(fcitx::InputContext *inputContext) const override {
-        // 先に番号を写しておく。次の呼び出しで入力パネルが作り直され、
-        // この候補が壊れることがある。
+        // Copy the index first: the call below may reset the input panel,
+        // which may destroy this candidate.
         const int index = index_;
         engine_->onSegmentCandidateSelected(inputContext, index);
     }
@@ -417,8 +424,8 @@ private:
     int index_;
 };
 
-// サジェストの1件。表記と、一覧(全体)の中の添字を持つ。選ぶと onSuggestionSelected。
-// (マウスの選択は、確定しない。予測の一覧に入って、その候補を選ぶ。)
+// サジェストの1件(3.1)。表記と、一覧(全体)の中の添字を持つ。選ぶと onSuggestionSelected。
+// (マウスの選択は、確定しない。予測の一覧に入って、その候補を選ぶ。3.7。)
 class SuggestionWord : public fcitx::CandidateWord {
 public:
     SuggestionWord(Engine *engine, std::string word, int index)
@@ -427,8 +434,8 @@ public:
           index_(index) {}
 
     void select(fcitx::InputContext *inputContext) const override {
-        // 先に番号を写しておく。次の呼び出しで入力パネルが作り直され、
-        // この候補が壊れることがある。
+        // Copy the index first: the call below may reset the input panel,
+        // which may destroy this candidate.
         const int index = index_;
         engine_->onSuggestionSelected(inputContext, index);
     }
@@ -459,7 +466,7 @@ Engine::Engine(fcitx::Instance *instance)
       }),
       instance_(instance),
       learningPath_(LearningPathFromEnvironment()) {
-    // 学習は必須ではない。ファイルが読めなければ、空から始める。
+    // Learning is optional: if the file can't be read, start empty.
     if (!learningPath_.empty()) {
         learning_.Load(learningPath_);
     }
@@ -470,7 +477,7 @@ Engine::Engine(fcitx::Instance *instance)
     if (mozcData_ == nullptr) {
         FCITX_WARN() << "kanade: 文の変換のデータを読み込めない: " << mozcError_;
     } else if (mozcData_->boundaryRules() == nullptr) {
-        // 2つの .def が無い・壊れているときは、文節に分けない。理由を1行出す。
+        // 2つの .def が無い・壊れているときは、文節に分けない(2.7)。理由を1行出す。
         FCITX_WARN() << "kanade: 文節に分けない: "
                      << mozcData_->boundaryRulesStatus();
     }
@@ -483,7 +490,7 @@ void Engine::onSegmentCandidateSelected(fcitx::InputContext *ic, int index) {
 void Engine::updatePreedit(fcitx::InputContext *ic, EngineState *state) {
     fcitx::Text preedit(state->composition.Preedit(),
                         fcitx::TextFormatFlag::Underline);
-    // preedit のカーソルは、バイトの単位(カーソルより左のセル + 保留)。
+    // 3.7: preedit のカーソルは、バイトの単位(カーソルより左のセル + 保留)。
     preedit.setCursor(state->composition.CursorByte());
     ic->inputPanel().setClientPreedit(preedit);
     ic->inputPanel().setPreedit(preedit);
@@ -498,7 +505,7 @@ void Engine::updateConversionPreedit(fcitx::InputContext *ic, EngineState *state
         updatePreedit(ic, state);
         return;
     }
-    // 全文節の表記を、文節ごとに1つずつ足す。フォーカス中だけ HighLight。
+    // 2.4: 全文節の表記を、文節ごとに1つずつ足す。フォーカス中だけ HighLight。
     fcitx::Text preedit;
     for (const PreeditPart &part : session->Preedit()) {
         const fcitx::TextFormatFlags format =
@@ -508,7 +515,7 @@ void Engine::updateConversionPreedit(fcitx::InputContext *ic, EngineState *state
                 : fcitx::TextFormatFlags(fcitx::TextFormatFlag::Underline);
         preedit.append(part.text, format);
     }
-    // 候補ウィンドウが、フォーカス中の文節の先頭に付くようにする。単位はバイト。
+    // 候補ウィンドウが、フォーカス中の文節の先頭に付くようにする。単位はバイト(2.4)。
     preedit.setCursor(session->FocusedStartByte());
     ic->inputPanel().setClientPreedit(preedit);
     ic->inputPanel().setPreedit(preedit);
@@ -524,24 +531,24 @@ void Engine::startConversion(fcitx::InputContext *ic, EngineState *state) {
 
     std::unique_ptr<ConversionSession> session;
     if (state->composition.ContainsEnglish()) {
-        // 英字を含む読みは、Split を通さず、1文節(読み = 表記)にする。
+        // 4-7・4.2 の5: 英字を含む読みは、Split を通さず、1文節(読み = 表記)にする。
         // 候補は、読みそのものの1件だけ。学習に記録しない。
         std::vector<SegmentSpec> segments;
         segments.push_back(SegmentSpec{reading, reading});
         SingleReadingSource source(reading);
         session = std::make_unique<ConversionSession>(std::move(segments), source);
     } else {
-        // 文節に切って、全文節の候補一覧を作る。
+        // 2.1: 文節に切って、全文節の候補一覧を作る。
         session = std::make_unique<ConversionSession>(
             segmentedConverter_.Split(reading), segmentedConverter_);
     }
 
-    // 無効なセッション(読みが空など。起きないはず)は、BeginConversion に渡さない。
+    // 2.3 の4: 無効なセッション(読みが空など。起きないはず)は、BeginConversion に渡さない。
     if (!session->Valid()) {
         return;
     }
 
-    // 文節が1つで、候補が無いときは、表示の字をそのまま確定する。
+    // 2.1 の4.: 文節が1つで、候補が無いときは、表示の字をそのまま確定する(設計書 3.6)。
     if (session->SegmentCount() == 1 && session->FocusedEntries().empty()) {
         commitAndReset(ic, state, state->composition.Preedit());
         return;
@@ -571,10 +578,10 @@ void Engine::populateCandidateList(fcitx::InputContext *ic, EngineState *state) 
             this, entries[i].text, static_cast<int>(i));
     }
     CandidateNav::Configure(*candidateList);
-    // 選択位置を、フォーカス中の文節の選択に合わせる。
+    // 4.9: 選択位置を、フォーカス中の文節の選択に合わせる。
     CandidateNav::SelectIndex(*candidateList,
                               static_cast<int>(session->FocusedSelectedIndex()));
-    // 補助文に「選択中の番号/総数」を出す。
+    // 5.3: 補助文に「選択中の番号/総数」を出す。
     ic->inputPanel().setAuxDown(
         fcitx::Text(CandidateNav::PositionText(*candidateList)));
     ic->inputPanel().setCandidateList(std::move(candidateList));
@@ -617,7 +624,7 @@ void Engine::commitConversion(fcitx::InputContext *ic, EngineState *state) {
     if (session == nullptr || !session->Valid()) {
         return;
     }
-    // 確定のときだけ、文節ごとに学習する。カタカナ(learnable が false)は、記録しない。
+    // 2.5: 確定のときだけ、文節ごとに学習する。カタカナ(learnable が false)は、記録しない。
     const std::vector<CommittedSegment> result = session->Result();
     std::string text;
     bool recorded = false;
@@ -648,7 +655,7 @@ void Engine::commitAndReset(fcitx::InputContext *ic, EngineState *state,
 }
 
 void Engine::clearPreedit(fcitx::InputContext *ic) {
-    // 確定・取り消しのあと、アプリ側の preedit も消す。
+    // 2.3 の1: 確定・取り消しのあと、アプリ側の preedit も消す。
     ic->updatePreedit();
     ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
 }
@@ -671,7 +678,7 @@ void Engine::updateSuggestionPreedit(fcitx::InputContext *ic, EngineState *state
     const SuggestionSession *session = state->suggestions.get();
     if (session != nullptr && session->predictions && session->selected >= 0 &&
         session->selected < static_cast<int>(session->items.size())) {
-        // 予測の一覧では、選択中の候補の表記だけを載せる(変換中の preedit と同じ)。
+        // 3.5: 予測の一覧では、選択中の候補の表記だけを載せる(変換中の preedit と同じ)。
         preedit.append(session->items[session->selected].surface,
                        fcitx::TextFormatFlags(fcitx::TextFormatFlag::Underline) |
                            fcitx::TextFormatFlags(fcitx::TextFormatFlag::HighLight));
@@ -679,7 +686,7 @@ void Engine::updateSuggestionPreedit(fcitx::InputContext *ic, EngineState *state
     } else {
         preedit.append(state->composition.Preedit(),
                        fcitx::TextFormatFlags(fcitx::TextFormatFlag::Underline));
-        // 窓のときの preedit は、入力中の文字列そのもの。カーソルも、入力中のまま。
+        // 3.1: 窓のときの preedit は、入力中の文字列そのもの。カーソルも、入力中のまま。
         preedit.setCursor(state->composition.CursorByte());
     }
     ic->inputPanel().setClientPreedit(preedit);
@@ -688,8 +695,9 @@ void Engine::updateSuggestionPreedit(fcitx::InputContext *ic, EngineState *state
     ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
 }
 
-void Engine::refreshSuggestions(fcitx::InputContext *ic, EngineState *state) {
-    // 変換中と、英字・数字のある入力と、パスワード・秘匿の欄では、出さない。
+void Engine::refreshSuggestions(fcitx::InputContext *ic, EngineState *state,
+                                int predictionsSelected) {
+    // 変換中と、英字・数字のある入力と、パスワード・秘匿の欄では、出さない(3.1・3.2)。
     SuggestQuery query;
     if (state->session() != nullptr || IsSensitive(ic)) {
         state->ClearSuggestions();
@@ -709,6 +717,11 @@ void Engine::refreshSuggestions(fcitx::InputContext *ic, EngineState *state) {
         updatePreedit(ic, state);
         return;
     }
+    // 予測の一覧から戻ったときは、もう一度予測の一覧を開く(選択を保つ)。
+    if (predictionsSelected >= 0) {
+        showPredictions(ic, state);
+        return;
+    }
     std::vector<Suggestion> suggestions = suggester_.Suggest(query);
     if (suggestions.empty()) {
         state->ClearSuggestions();
@@ -724,7 +737,7 @@ void Engine::refreshSuggestions(fcitx::InputContext *ic, EngineState *state) {
     state->EndConversion();
     state->ShowSuggestions(std::move(session));
 
-    // 窓は、選択なし(cursorIndex が -1)。番号の無い、縦の一覧。
+    // 3.1: 窓は、選択なし(cursorIndex が -1)。番号の無い、縦の一覧。
     auto candidateList = std::make_unique<fcitx::CommonCandidateList>();
     for (size_t i = 0; i < state->suggestions->items.size(); ++i) {
         candidateList->append<SuggestionWord>(this, state->suggestions->items[i].surface,
@@ -740,7 +753,7 @@ void Engine::refreshSuggestions(fcitx::InputContext *ic, EngineState *state) {
 
 void Engine::showPredictions(fcitx::InputContext *ic, EngineState *state) {
     if (state->suggestions == nullptr) {
-        // 窓が無い(一覧が消えた・まだ作っていない)。入力中なら、一覧を作ってから開く。
+        // 窓が無い(一覧が消えた・まだ作っていない)。入力中なら、一覧を作ってから開く(4.)。
         if (state->session() != nullptr || IsSensitive(ic)) {
             return;
         }
@@ -754,7 +767,7 @@ void Engine::showPredictions(fcitx::InputContext *ic, EngineState *state) {
         return;
     }
     std::vector<Suggestion> predictions = suggester_.Predict(query);
-    // 予測の一覧は、窓に無かった候補だけを足す。窓の候補(同じ順)が、先頭に来る。
+    // 3.5: 予測の一覧は、窓に無かった候補だけを足す。窓の候補(同じ順)が、先頭に来る。
     SuggestionSession session;
     session.items = std::move(predictions);
     session.predictions = true;
@@ -772,7 +785,7 @@ void Engine::selectPrediction(fcitx::InputContext *ic, EngineState *state, int i
         return;
     }
     session->selected = index;
-    // 変換の候補と同じ番号(1〜9)と、ページ送り。
+    // 3.5: 変換の候補と同じ番号(1〜9)と、ページ送り。
     auto candidateList = std::make_unique<fcitx::CommonCandidateList>();
     for (size_t i = 0; i < session->items.size(); ++i) {
         candidateList->append<SuggestionWord>(this, session->items[i].surface,
@@ -813,9 +826,9 @@ void Engine::commitPrediction(fcitx::InputContext *ic, EngineState *state) {
 }
 
 bool Engine::learnTypedText(const std::string &text) {
-    // サジェストの候補にできるのは、文字が、ひらがな、ー、、。？！「」 だけで、
+    // 3.7: 次にサジェストに出せるのは、文字が、ひらがな、ー、、。？！「」 だけで、
     // ひらがなを1文字以上含み、両端が 、。？！ でない文字列。長さは 1024 バイトまで。
-    // この条件を満たさなければ、記録しない。
+    // 記号の段(spec.md 3.・4. の 11.)で、この条件に合わせた。満たさなければ、記録しない。
     if (text.empty() || text.size() > 1024) {
         return false;
     }
@@ -864,10 +877,10 @@ void Engine::onSuggestionSelected(fcitx::InputContext *ic, int index) {
     }
     const int chosen = index >= 0 ? index : selectedIndex(ic);
     if (session->predictions) {
-        // 予測の一覧では、選ぶだけ(確定しない)。
+        // 3.7: 予測の一覧では、選ぶだけ(確定しない)。
         selectPrediction(ic, state, chosen);
     } else {
-        // 窓では、予測の一覧に入って、その候補を選ぶ(確定しない)。
+        // 3.7: 窓では、予測の一覧に入って、その候補を選ぶ(確定しない)。
         showPredictions(ic, state);
         selectPrediction(ic, state, chosen);
     }
@@ -876,16 +889,16 @@ void Engine::onSuggestionSelected(fcitx::InputContext *ic, int index) {
 void Engine::deleteBeforeCursor(fcitx::InputContext *ic, EngineState *state) {
     state->composition.Backspace();
     state->EndConversion();
-    // サジェスト: 消したあとの入力中の文字列で、窓を作り直す(消しきれば閉じる)。
+    // サジェストの段(3.1): 消したあとの入力中の文字列で、窓を作り直す(消しきれば閉じる)。
     refreshSuggestions(ic, state);
 }
 
 void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
                             KeyAction action, const DecodedKey &decoded) {
-    // 確定と学習は、読み(半角)ではなく、表示の字を使う。読みは変換の起動だけ。
+    // 確定と学習は、読み(半角)ではなく、表示の字を使う(設計書 3.7)。読みは変換の起動だけ。
     const std::string text = state->composition.Preedit();
 
-    // ---- サジェスト ----
+    // ---- サジェストの段(ime-project-suggest.md 3.5・4.) ----
     // 予測の一覧(選択あり)のときのキー。変換の候補と違う所: 数字は選ぶだけ、文字・Space・
     // 句読点は選択中を確定してから新しい入力、Esc・Backspace は入力中に戻る。
     SuggestionSession *prediction = state->suggestions.get();
@@ -897,9 +910,9 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         return;
     case KeyAction::CommitFirstSuggestion:
         {
-            // Shift+Enter: 窓が出ているときだけ、窓の先頭を確定する(予測の一覧なら選択中)。
+            // Shift+Enter(4.): 窓が出ているときだけ、窓の先頭を確定する(予測の一覧なら選択中)。
             if (prediction == nullptr) {
-                return;
+                return;  // 素通し(4. の表)
             }
             if (inPredictions) {
                 commitPrediction(ic, state);
@@ -941,7 +954,7 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         switch (action) {
         case KeyAction::SelectByDigit:
             {
-                // 数字は、その番号の候補を選ぶだけ(確定しない)。ページに無い番号は、
+                // 3.5: 数字は、その番号の候補を選ぶだけ(確定しない)。ページに無い番号は、
                 // 変換中と同じ: 選択中を確定して、数字を新しい入力に足す。
                 int index = -1;
                 std::shared_ptr<fcitx::CandidateList> list = ic->inputPanel().candidateList();
@@ -961,7 +974,7 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         case KeyAction::AppendLetter:
         case KeyAction::CommitSelectedThenAppend:
         case KeyAction::ShowCandidates:
-            // 選択中を確定して、新しい入力を始める。Space は、確定のあと、そのまま変換
+            // 3.5: 選択中を確定して、新しい入力を始める。Space は、確定のあと、そのまま変換
             // (入力中の Space の規則は、keyEvent で決めてある)。
             commitPrediction(ic, state);
             if (action == KeyAction::CommitSelectedThenAppend) {
@@ -974,8 +987,20 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         case KeyAction::CommitSelected:
             commitPrediction(ic, state);
             return;
+        case KeyAction::CommitKatakana:
+            {
+                const std::string reading = state->composition.Reading();
+                const std::string katakana = romajiConverter_.ToKatakana(reading);
+                if (!IsSensitive(ic) && !reading.empty()) {
+                    if (learning_.Record(reading, katakana) && !learningPath_.empty()) {
+                        learning_.Save(learningPath_);
+                    }
+                }
+                commitAndReset(ic, state, katakana);
+            }
+            return;
         case KeyAction::CloseCandidates:
-            // 予測の一覧を閉じて、入力中に戻る。入力中の文字列は、打ちかけも含めて、
+            // 3.5: 予測の一覧を閉じて、入力中に戻る。入力中の文字列は、打ちかけも含めて、
             // そのまま。Backspace・Delete も、文字を消さない。
             refreshSuggestions(ic, state);
             return;
@@ -988,7 +1013,7 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         case KeyAction::FocusFirstSegment:
         case KeyAction::FocusLastSegment:
             {
-                // カーソルを動かすキーは、入力中に戻してから、入力中の規則で動かす
+                // 3.5: カーソルを動かすキーは、入力中に戻してから、入力中の規則で動かす
                 // (変換中の文節の移動は、ない)。
                 KeyAction inner = action;
                 if (action == KeyAction::FocusPreviousSegment) {
@@ -1013,7 +1038,7 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         }
     }
 
-    // マウスで動いた分を、session に合わせてから、全文節を確定する。
+    // 4.9: マウスで動いた分を、session に合わせてから、全文節を確定する。
     const auto syncSelectionAndCommit = [&]() {
         ConversionSession *session = state->session();
         if (session != nullptr && session->Valid()) {
@@ -1036,28 +1061,28 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         refreshSuggestions(ic, state);
         break;
     case KeyAction::CommitSelectedThenAppend:
-        // 変換中の全文節を確定してから、新しい入力の先頭に入れる。
+        // (予測の一覧のときは、上で選択中を確定してある。変換中なら、ここで確定する。)
         syncSelectionAndCommit();
-        // 英字・句読点・記号・数字は、確定せず、新しい入力の先頭に入れる。
+        // 英字・句読点・記号・数字は、確定せず、新しい入力の先頭に入れる(1-3・10.2 の 2)。
         AppendKey(state->composition, decoded);
         refreshSuggestions(ic, state);
         break;
     case KeyAction::CommitFullWidthSpace:
-        // 入力なしの Space: 全角の空白を確定する。学習しない。
+        // 入力なしの Space: 全角の空白を確定する(記号の段。spec.md 2.・3.)。学習しない。
         commitAndReset(ic, state, "　");
         break;
     case KeyAction::ShowCandidates:
-        // 英字を含む読みで、末尾に空白があれば、それを消してから変換を始める。
-        // カーソルの位置によらず消す。消すのは、末尾の空白だけ(Backspace は、
-        // カーソルの左を消すので、使えない)。カーソルは動かさない。ここでの「末尾」は
+        // 4.2 の5 (b): 英字を含む読みで、末尾に空白があれば、それを消してから変換を始める
+        // (4-7)。カーソルの位置によらず消す。消すのは、末尾の空白だけ(Backspace は、
+        // カーソルの左を消すので、使えない)。カーソルは動かさない(3.6)。ここでの「末尾」は
         // 画面の文字列の末尾。保留が画面の末尾にあるとき(カーソルが末尾)は消さない
         // (保留の左の空白を消さない)。
         state->ClearSuggestions();
         if (state->composition.ContainsEnglish()) {
             state->composition.RemoveTrailingBlank();
         }
-        // 空白を消して、入力が空になったときは、アプリ側の preedit も消す。
-        // startConversion は、空の読みでは、画面を更新せずに戻る。
+        // 2.3 の1: 空白を消して、入力が空になったときは、アプリ側の preedit も消す。
+        // startConversion は、空の読みでは、画面を更新せずに戻る(2.3 の4)。
         if (state->composition.Empty()) {
             state->EndConversion();
             ic->inputPanel().reset();
@@ -1117,7 +1142,7 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
             if (index >= 0) {
                 chooseInFocused(ic, state, index);
             } else {
-                // 0 と、ページに無い番号は、選択中(全文節)を確定して、
+                // 5-6: 0 と、ページに無い番号は、選択中(全文節)を確定して、
                 // 数字を新しい入力中の文字列に足す。数字は確定しない。
                 syncSelectionAndCommit();
                 state->composition.InsertLiteral(
@@ -1125,14 +1150,26 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
                 updatePreedit(ic, state);
             }
         }
-        // その番号がページにあってもなくても、キーは受け取る。
+        // The key is taken whether or not the number exists on the page.
         break;
     case KeyAction::CommitHiragana:
-        // 変換せずに確定した文字列は、表示の字 = 表記 として学習する(できなければ記録しない)。
+        // 3.7: 変換せずに確定した文字列は、表示の字 = 表記 として学習する(できなければ記録しない)。
         if (!IsSensitive(ic)) {
             learnTypedText(text);
         }
         commitAndReset(ic, state, text);
+        break;
+    case KeyAction::CommitKatakana:
+        {
+            const std::string reading = state->composition.Reading();
+            const std::string katakana = romajiConverter_.ToKatakana(reading);
+            if (!IsSensitive(ic) && !reading.empty()) {
+                if (learning_.Record(reading, katakana) && !learningPath_.empty()) {
+                    learning_.Save(learningPath_);
+                }
+            }
+            commitAndReset(ic, state, katakana);
+        }
         break;
     case KeyAction::CommitSelected:
         syncSelectionAndCommit();
@@ -1145,8 +1182,8 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         clearPreedit(ic);
         break;
     case KeyAction::CloseCandidates:
-        // 変換を閉じて、入力中に戻る。入力中の文字列は、変換の前のまま。
-        // サジェスト: 閉じたあとは、サジェストの窓が戻る。
+        // 2-5・3-7: 変換を閉じて、入力中に戻る。入力中の文字列は、変換の前のまま。
+        // サジェストの段(3.1): 閉じたあとは、サジェストの窓が戻る。
         state->EndConversion();
         refreshSuggestions(ic, state);
         break;
@@ -1180,7 +1217,7 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
         {
             ConversionSession *session = state->session();
             if (session != nullptr && session->Valid()) {
-                // 移動の前に、リストの選択位置を session に合わせる(マウスで動いた分)。
+                // 4.9: 移動の前に、リストの選択位置を session に合わせる(マウスで動いた分)。
                 const int index = selectedIndex(ic);
                 if (index >= 0) {
                     session->SelectInFocused(static_cast<size_t>(index));
@@ -1208,7 +1245,7 @@ void Engine::performAction(fcitx::InputContext *ic, EngineState *state,
                 }
             }
         }
-        // 動かなくても、キーは握る。
+        // 動かなくても、キーは握る(2.3)。
         break;
     }
 }
@@ -1222,36 +1259,36 @@ void Engine::keyEvent(const fcitx::InputMethodEntry &, fcitx::KeyEvent &keyEvent
     auto *state = ic->propertyFor(&factory_);
     const fcitx::Key &key = keyEvent.key();
 
-    // showingCandidates なのに候補リストが無い(壊れた状態)なら、
+    // 1-4(2.3 の3): showingCandidates なのに候補リストが無い(壊れた状態)なら、
     // 変換を閉じて、入力中に戻す。モードは、このあと ModeOf で求め直す。
     if (state->showingCandidates && !ic->inputPanel().candidateList()) {
         state->EndConversion();
     }
-    // 同じ自己修復を、サジェストの一覧にもする: 一覧が消えていたら、入力中として扱う。
+    // 同じ自己修復を、サジェストの一覧にもする(3.1): 一覧が消えていたら、入力中として扱う。
     if (state->suggestions != nullptr && !ic->inputPanel().candidateList()) {
         state->ClearSuggestions();
     }
 
-    // どのキーが何をするかは、KeyDispatch の表で決める。
-    // 数字キーでの選択もここでする。fcitx5 の候補リストには任せず、
-    // select() を自分で呼ぶ。
+    // The behaviour of every key is decided by the table in KeyDispatch
+    // (design document 1. and 2.2). Digit keys are selected here, not by
+    // fcitx5's candidate list: we call select() ourselves.
     DecodedKey decoded = DecodeKey(key, keyEvent.rawKey());
     InputMode mode = ModeOf(state);
 
-    // 英字を含む入力中の Space と Shift+Space。
+    // 4.2 の5: 英字を含む入力中の Space と Shift+Space(記号の段。spec.md 3.・4. の 8.)。
     if ((decoded.kind == KeyKind::Space || decoded.kind == KeyKind::ShiftSpace) &&
         (mode == InputMode::Composing || mode == InputMode::Suggesting)) {
         const std::string text = state->composition.Preedit();
         const bool atEnd = state->composition.CursorByte() == text.size();
         const bool endsWithBlank = !text.empty() && text.back() == ' ';
         if (state->composition.EnglishMode() && (!endsWithBlank || !atEnd)) {
-            // 末尾が空白でない、またはカーソルが末尾にない: 空白を英字として足す。
+            // (a) 末尾が空白でない、またはカーソルが末尾にない: 空白を英字として足す。
             decoded.kind = KeyKind::Letter;
             decoded.letter = ' ';
         }
-        // それ以外は、末尾の空白を消して変換を始める。消すのは ShowCandidates の中
+        // (b) 末尾の空白を消して、変換を始める(4-7)。消すのは、ShowCandidates の中
         // (performAction)。カーソルの位置によらず消す。Backspace は、カーソルの左を
-        // 消すので、使えない。
+        // 消すので、使えない(05 最終レビューの必須2)。
     }
 
     const KeyAction action = DecideKeyAction(mode, decoded.kind);

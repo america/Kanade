@@ -8,7 +8,7 @@
 
 namespace {
 
-// 読みが、句読点6文字(、。？！「」)だけでできているか。
+// 読みが、句読点6文字(、。？！「」)だけでできているか(punct-nav 10.2 の 4・5)。
 bool IsPunctuationOnly(const std::string& reading) {
     if (reading.empty()) {
         return false;
@@ -78,7 +78,7 @@ std::vector<SegmentSpec> SegmentedConverter::Split(const std::string& reading) c
     if (reading.empty()) {
         return {};
     }
-    // 文の変換と区切り規則が使えれば文節に分け、そうでなければ読み全体を1文節(bestSurface は空)にする。
+    // 文節に分けない条件(2.1 の 2.)。このときは、読み全体が1文節(bestSurface は空)。
     if (analyzer_ != nullptr && rules_ != nullptr && engine_.UsesSentenceConversion(reading)) {
         const std::vector<AnalyzedToken> tokens = analyzer_->Analyze(reading);
         if (!tokens.empty()) {
@@ -100,16 +100,7 @@ std::vector<CandidateEntry> SegmentedConverter::Entries(const std::string& segme
         candidates.insert(candidates.begin(), bestSurface);
     }
 
-    // 3. 学習した回数の多い順(安定。同数は元の順)。
-    if (learning_ != nullptr) {
-        std::stable_sort(candidates.begin(), candidates.end(),
-                         [this, &segmentReading](const std::string& a, const std::string& b) {
-                             return learning_->Count(segmentReading, a) >
-                                    learning_->Count(segmentReading, b);
-                         });
-    }
-
-    // 句読点だけの文節は、読み自体を先頭に置く(同じ文字列は、後ろから除く)。
+    // 3. 句読点だけの文節(10.2 の 4)は、読み自体を先頭に置く(同じ文字列は、後ろから除く)。
     const bool punctuationOnly = IsPunctuationOnly(segmentReading);
     if (punctuationOnly) {
         candidates.erase(std::remove(candidates.begin(), candidates.end(), segmentReading),
@@ -126,7 +117,17 @@ std::vector<CandidateEntry> SegmentedConverter::Entries(const std::string& segme
     // 5. カタカナを、辞書の候補の全部のあと(最後)に置く。
     std::vector<CandidateEntry> entries = BuildCandidates(candidates, katakana);
 
-    // 句読点だけの文節は、どれも学習に記録しない。
+    // 5.5 学習した回数の多い順(安定。同数は元の順)。カタカナも学習対象に含める。
+    if (!punctuationOnly && learning_ != nullptr) {
+        std::stable_sort(entries.begin(), entries.end(),
+                         [this, &segmentReading](const CandidateEntry& a,
+                                                 const CandidateEntry& b) {
+                             return learning_->Count(segmentReading, a.text) >
+                                    learning_->Count(segmentReading, b.text);
+                         });
+    }
+
+    // 6. 句読点だけの文節(10.2 の 4・5): どれも学習に記録しない。
     if (punctuationOnly) {
         for (CandidateEntry& entry : entries) {
             entry.learnable = false;

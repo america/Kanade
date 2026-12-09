@@ -1036,6 +1036,29 @@ public class KanadeIme extends InputMethodService {
         });
     }
 
+    // カタカナ一発変換ボタン(F7 相当)をタップした。現在の読みを全角カタカナで確定・学習する。
+    private void onKatakanaTap() {
+        postProcessKey(KanadeJni.KEY_F7, "", -1, false);
+    }
+
+    private Button buildKatakanaButton() {
+        Button button = new Button(this);
+        button.setText("カナ");
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        button.setAllCaps(false);
+        button.setSingleLine(true);
+        button.setPadding(dp(10), dp(4), dp(10), dp(4));
+        SkinTheme s = skin();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(s.candidateBg);
+        bg.setStroke(dp(1), s.accentBg);
+        bg.setCornerRadius(dp(6));
+        button.setBackground(bg);
+        button.setTextColor(s.candidateText);
+        button.setOnClickListener(view -> onKatakanaTap());
+        return button;
+    }
+
     // サジェストの帯の候補をタップした。その候補を確定して、学習に記録する(1.)。
     private void onSuggestionTap(final int index) {
         final int generation = fieldGeneration;
@@ -1157,6 +1180,10 @@ public class KanadeIme extends InputMethodService {
         candidatePanel.setVisibility(View.VISIBLE);
         positionView.setText(out.positionText == null ? "" : out.positionText);
         candidateRow.removeAllViews();
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        kp.setMargins(dp(2), dp(2), dp(4), dp(2));
+        candidateRow.addView(buildKatakanaButton(), kp);
         final int selected = out.selectedIndex >= 0 ? out.selectedIndex % PAGE_SIZE : -1;
         for (int i = 0; i < out.candidates.length; i++) {
             final int listIndex = i;
@@ -1178,10 +1205,11 @@ public class KanadeIme extends InputMethodService {
             button.setOnClickListener(view -> onCandidateTap(listIndex));
             candidateRow.addView(button, cp);
         }
-        // 選んでいる候補が見える位置まで、自動でスクロールする(3.5)。
+        // 選んでいる候補が見える位置まで、自動でスクロールする(3.5)。先頭に「カナ」ボタンがあるため +1。
         candidateScroll.post(() -> {
-            if (selected >= 0 && selected < candidateRow.getChildCount()) {
-                View child = candidateRow.getChildAt(selected);
+            final int childIndex = selected + 1;
+            if (selected >= 0 && childIndex < candidateRow.getChildCount()) {
+                View child = candidateRow.getChildAt(childIndex);
                 candidateScroll.smoothScrollTo(Math.max(0, child.getLeft() - dp(8)), 0);
             }
         });
@@ -1198,17 +1226,25 @@ public class KanadeIme extends InputMethodService {
     }
 
     // サジェストの帯を更新する(1.)。空・変換中・入力なしなら消す。
+    // 入力中(COMPOSING)なら先頭に「カナ」一発変換ボタンを出す。
     private void updateSuggestions(KanadeOutput out) {
         if (suggestPanel == null) {
             return;
         }
-        if (out == null || out.suggestions == null || out.suggestions.length == 0
+        if (out == null || out.preedit == null || out.preedit.isEmpty()
                 || InputRules.modeOf(out.segments, out.preedit) != InputRules.COMPOSING) {
             clearSuggestions();
             return;
         }
         suggestPanel.setVisibility(View.VISIBLE);
         suggestPanel.removeAllViews();
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        kp.setMargins(dp(2), dp(2), dp(4), dp(2));
+        suggestPanel.addView(buildKatakanaButton(), kp);
+        if (out.suggestions == null) {
+            return;
+        }
         for (int i = 0; i < out.suggestions.length; i++) {
             final int index = i;
             Button button = new Button(this);

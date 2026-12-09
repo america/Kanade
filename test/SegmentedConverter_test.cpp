@@ -1,4 +1,5 @@
-// 文の変換の受け入れテスト: CutSegments と SegmentedConverter(Split・Entries)。
+// 文の変換(2段目)の受け入れテスト: CutSegments と SegmentedConverter(Split・Entries)。
+// 仕様は ~/Documents/Obsidian/LifeVault/22_設計書/ime-project-segment.md「2.1」「2.2」「4.3」。
 //
 // - CutSegments: 手で作った語の並びと、テストの中に書いた小さな segmenter.def で確かめる。
 // - Split・Entries: 小さい偽データ(test/data/mozc_mini/)と、一時ディレクトリの SKK の辞書で確かめる。
@@ -173,7 +174,7 @@ TEST(CutSegmentsTest, MultiByteAndAsciiPositionsAreBytePositions) {
 }
 
 TEST(CutSegmentsTest, TheInvariantsHold) {
-    // 文節の読みをつなげると読み。どの文節も、読みが空でない。tokens が空でなければ、表記も空でない。
+    // 設計書 4.3: 文節の読みをつなげると読み。どの文節も、読みが空でない。tokens が空でなければ、表記も空でない。
     // 文節の数 = 1 + 隣り合う語の間で IsBoundary が true の数。
     struct Case {
         const char* reading;
@@ -246,7 +247,7 @@ protected:
             withRules ? data_->boundaryRules() : nullptr, romaji_);
     }
 
-    // カタカナを付けるか(ひらがなと同じ文字列なら付けない)まで含めて、BuildCandidates と同じ組み立て。
+    // katakana を付けるか(ひらがなと同じ文字列なら付けない)まで含めて、1段目の showCandidates と同じ組み立て。
     std::vector<CandidateEntry> Expected(const std::string& reading) const {
         std::string katakana = romaji_.ToKatakana(reading);
         if (katakana == reading) {
@@ -287,9 +288,9 @@ protected:
     std::unique_ptr<SegmentedConverter> converter_;
 };
 
-// ---- Split(数字) ----
+// ---- Split(数字。実装: ime-20261129。~/opencode-reports/spec-draft.md D8〜D9) ----
 
-// 半角の数字を含む読みは、文の変換の対象。ミニデータ(test/data/mozc_mini)には、数字の語が無いので、
+// 半角の数字を含む読みは、文の変換の対象になった。ミニデータ(test/data/mozc_mini)には、数字の語が無いので、
 // 切れ方は固定しない。Split が、文の変換の道(1文節より多く、先頭の文節の表記がある)に入るか、読みを
 // 隙間なく覆うかだけを確かめる。
 TEST_F(SegmentedConverterTest, AReadingWithADigitGoesThroughTheSentenceConverter) {
@@ -340,7 +341,7 @@ TEST_F(SegmentedConverterTest, AWholeUserDictionaryWordCountsToo) {
 TEST_F(SegmentedConverterTest, ReadingsThatAreNotSentenceTargetsAreOneSegment) {
     ASSERT_NO_FATAL_FAILURE(Build(0));
     for (const std::string& reading :
-         // 半角の数字は、文の変換の対象。
+         // 2026-11-29: 半角の数字は、文の変換の対象になった(実装: ime-20261129。spec-draft.md D8)。
          // 対象でない字を確かめるには、全角の数字(ほんが１)を使う。
          {std::string("ぬ"), std::string("ホンガ"), std::string("ほんが１"), std::string("ほんが漢字"),
           Repeat("ほ", 61)}) {
@@ -396,7 +397,7 @@ TEST_F(SegmentedConverterTest, SplitAlwaysPartitionsTheReadingAndHasAtLeastOneSe
 }
 
 TEST_F(SegmentedConverterTest, TheBestSurfacesJoinedAreTheFirstSentenceCandidate) {
-    // 各文節の bestSurface を連結した結果が、文変換の1位と一致する。
+    // 設計書 4.2 の I2 が、Split を通しても保たれる。
     ASSERT_NO_FATAL_FAILURE(Build(0));
     for (const char* reading : {"すいたい", "ほんがすいたい", "いぬほん", "ほんや", "がすいたい"}) {
         SCOPED_TRACE(reading);
@@ -412,18 +413,18 @@ TEST_F(SegmentedConverterTest, TheBestSurfacesJoinedAreTheFirstSentenceCandidate
 
 TEST_F(SegmentedConverterTest, TheBestSurfaceComesFirstWithoutDuplicates) {
     // ConversionEngine::Convert("すいたい") は {吸いたい, 衰退, すいたい}(tp = 0)。最良経路の表記を先頭に置いて、
-    // 同じ文字列を後ろから除く。カタカナは、候補が9件に満たないので、最後。
+    // 同じ文字列を後ろから除く。カタカナは、未学習時は最後で learnable = true。
     ASSERT_NO_FATAL_FAILURE(Build(0));
     const std::vector<CandidateEntry> entries = converter_->Entries("すいたい", "衰退");
     EXPECT_EQ(TextsOf(entries), (Texts{"衰退", "吸いたい", "すいたい", "スイタイ"}));
-    EXPECT_EQ(LearnableOf(entries), (std::vector<bool>{true, true, true, false}));
+    EXPECT_EQ(LearnableOf(entries), (std::vector<bool>{true, true, true, true}));
 }
 
 TEST_F(SegmentedConverterTest, AnEmptyBestSurfaceKeepsTheEnginesOrder) {
     ASSERT_NO_FATAL_FAILURE(Build(0));
     const std::vector<CandidateEntry> entries = converter_->Entries("すいたい", "");
     EXPECT_EQ(TextsOf(entries), (Texts{"吸いたい", "衰退", "すいたい", "スイタイ"}));
-    EXPECT_EQ(LearnableOf(entries), (std::vector<bool>{true, true, true, false}));
+    EXPECT_EQ(LearnableOf(entries), (std::vector<bool>{true, true, true, true}));
 }
 
 TEST_F(SegmentedConverterTest, ABestSurfaceThatTheEngineDoesNotHaveIsAddedAtTheFront) {
@@ -485,7 +486,7 @@ TEST_F(SegmentedConverterTest, AReadingWithNoCandidatesStillGetsTheKatakana) {
     const std::vector<CandidateEntry> entries = converter_->Entries("ぬ", "");
     ASSERT_EQ(entries.size(), 1u);
     EXPECT_EQ(entries[0].text, "ヌ");
-    EXPECT_FALSE(entries[0].learnable);
+    EXPECT_TRUE(entries[0].learnable);
 }
 
 TEST_F(SegmentedConverterTest, TheDictionaryWordsAndTheOkuriganaCandidatesOfTheSpanAreIncluded) {
@@ -495,9 +496,9 @@ TEST_F(SegmentedConverterTest, TheDictionaryWordsAndTheOkuriganaCandidatesOfTheS
               (Texts{"ネコ科", "猫", "寝子", "ネコ"}));
 }
 
-// 文節が1つで、最良経路の表記が空のとき、一覧は Convert(読み全体) を BuildCandidates に通したもの。
-// 文節が1つで、読み全体が文の変換の対象のとき、最良経路の表記を渡しても、同じ並びになる。
-TEST_F(SegmentedConverterTest, WithoutABestSurfaceTheListMatchesEngineConvert) {
+// 設計書 2.2: 文節が1つで、最良経路の表記が空のとき、一覧は Convert(読み全体) を BuildCandidates に通したもの
+// (1段目と同じ)。文節が1つで、読み全体が文の変換の対象のとき、最良経路の表記を渡しても、同じ並びになる。
+TEST_F(SegmentedConverterTest, WithoutABestSurfaceTheListIsWhatStageOneShowed) {
     ASSERT_NO_FATAL_FAILURE(Build(0));
     for (int round = 0; round < 3; ++round) {
         if (round == 1) {
@@ -515,7 +516,7 @@ TEST_F(SegmentedConverterTest, WithoutABestSurfaceTheListMatchesEngineConvert) {
     }
 }
 
-TEST_F(SegmentedConverterTest, WithTheBestSurfaceOfASingleSegmentTheListMatchesEngineConvert) {
+TEST_F(SegmentedConverterTest, WithTheBestSurfaceOfASingleSegmentTheListIsStillWhatStageOneShowed) {
     ASSERT_NO_FATAL_FAILURE(Build(0));
     for (int round = 0; round < 3; ++round) {
         if (round == 1) {
@@ -541,12 +542,14 @@ TEST_F(SegmentedConverterTest, EntriesDoNotNeedAnAnalyzerOrRules) {
 }
 
 // ---------------------------------------------------------------------------
-// 句読点だけの読みの候補と、学習
-// 「句読点だけの読み」は、読みが `、` `。` `？` `！` `「` `」` の
+// 句読点だけの読みの候補と、学習(2026-11-24 に足した。ime-project-punct-nav.md 10.2 の 4・5)
+// 仕様: ime-project-chars.md 3.17(L1 のうち「句読点だけの文節が、学習の候補にならない」の2項目と、
+// 「句読点だけの読みの候補」の5項目)。「句読点だけの読み」は、読みが `、` `。` `？` `！` `「` `」` の
 // 文字だけ(1文字以上)の読み。
 // ---------------------------------------------------------------------------
 
 // 辞書に候補が無い `、` が、`、` の1件になる。選んでも学習に記録しない。
+// (今は、辞書に無い 1文字の句読点は、候補が0件。)
 TEST_F(SegmentedConverterTest, APunctuationOnlyReadingWithoutCandidatesIsOneEntryOfItself) {
     ASSERT_NO_FATAL_FAILURE(Build(0));
     const std::vector<CandidateEntry> entries = converter_->Entries("、", "");
@@ -563,6 +566,7 @@ TEST_F(SegmentedConverterTest, TwoPunctuationCharactersAreOneEntryOfThemselves) 
 }
 
 // 辞書に `「` → `『` があるとき、候補は `「` `『` の順。すべて学習に記録しない。
+// (今は、自分自身 `「` が無く、先頭が `『` になる。)
 TEST_F(SegmentedConverterTest, TheReadingComesBeforeTheDictionaryCandidatesOfAPunctuationOnlyReading) {
     ASSERT_NO_FATAL_FAILURE(Build(0, "「 /『/\n"));
     const std::vector<CandidateEntry> entries = converter_->Entries("「", "");
@@ -579,7 +583,7 @@ TEST_F(SegmentedConverterTest, TheBestSurfaceOfAPunctuationIsNotDuplicated) {
 }
 
 // 句読点を含むが、句読点だけではない読み(`かんじ、`)には、先頭に読みを足さない。
-// 一覧は、通常の候補組み立て(Expected)と同じ。
+// 一覧は、今までどおり(1段目の showCandidates と同じ組み立て = Expected)のまま。
 TEST_F(SegmentedConverterTest, AReadingWithPunctuationAndOtherCharactersIsLeftAsItWas) {
     ASSERT_NO_FATAL_FAILURE(Build(0, "かんじ /漢字/\n"));
     ExpectSameEntries(converter_->Entries("かんじ、", ""), Expected("かんじ、"), "かんじ、");
@@ -587,6 +591,7 @@ TEST_F(SegmentedConverterTest, AReadingWithPunctuationAndOtherCharactersIsLeftAs
 }
 
 // 読みが `、` の文節の候補は、辞書の候補(`，`)も含めて、学習に記録しない。
+// (今は、辞書の候補は learnable = true。)
 TEST_F(SegmentedConverterTest, TheCandidatesOfAPunctuationOnlySegmentAreNotLearnable) {
     ASSERT_NO_FATAL_FAILURE(Build(0, "、 /，/\n"));
     const std::vector<CandidateEntry> entries = converter_->Entries("、", "");
@@ -596,7 +601,7 @@ TEST_F(SegmentedConverterTest, TheCandidatesOfAPunctuationOnlySegmentAreNotLearn
     }
 }
 
-// 句読点を含まない文節の候補は、辞書の候補が learnable = true(カタカナだけが false)。
+// 句読点を含まない文節の候補は、辞書の候補もカタカナも learnable = true。
 TEST_F(SegmentedConverterTest, TheCandidatesOfASegmentWithoutPunctuationStayLearnable) {
     ASSERT_NO_FATAL_FAILURE(Build(0, "あめ /雨/\n"));
     const std::vector<CandidateEntry> entries = converter_->Entries("あめ", "");
@@ -604,5 +609,15 @@ TEST_F(SegmentedConverterTest, TheCandidatesOfASegmentWithoutPunctuationStayLear
     EXPECT_EQ(entries[0].text, "雨");
     EXPECT_TRUE(entries[0].learnable);
     EXPECT_EQ(entries.back().text, "アメ");
-    EXPECT_FALSE(entries.back().learnable);
+    EXPECT_TRUE(entries.back().learnable);
+}
+
+// 学習したカタカナは、次回の変換で先頭に昇格する。
+TEST_F(SegmentedConverterTest, LearnedKatakanaIsPromotedToFirst) {
+    ASSERT_NO_FATAL_FAILURE(Build(0, "けん /県/件/権/剣/\n"));
+    learning_.Record("けん", "ケン");
+    const std::vector<CandidateEntry> entries = converter_->Entries("けん", "");
+    ASSERT_GE(entries.size(), 5u);
+    EXPECT_EQ(entries[0].text, "ケン");
+    EXPECT_TRUE(entries[0].learnable);
 }
