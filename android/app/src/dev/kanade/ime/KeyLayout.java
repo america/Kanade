@@ -39,8 +39,8 @@ public final class KeyLayout {
         {"ま", "み", "む", "め", "も"},
         {"や", "「", "ゆ", "」", "よ"},
         {"ら", "り", "る", "れ", "ろ"},
-        {"わ", "を", "ん", "ー", null},
-        {"、", "。", "？", "！", null},
+        {"わ", "を", "ん", "ー", "〜"},
+        {"、", "。", "？", "！", "…"},
     };
 
     // 英字の表。行番号は KEYS と同じ(0〜10 = あ・か・さ・た・な・は・ま・や・ら・わ・、)。
@@ -143,7 +143,7 @@ public final class KeyLayout {
         return keys[key][direction];
     }
 
-    // 、。？！「」 なら true。
+    // 、。？！…「」 なら true。
     public static boolean isPunctuation(String ch) {
         if (ch == null) {
             return false;
@@ -153,6 +153,7 @@ public final class KeyLayout {
             case "。":
             case "？":
             case "！":
+            case "…":
             case "「":
             case "」":
                 return true;

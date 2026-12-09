@@ -414,8 +414,8 @@ public class FlickHarness {
             {"ま", "み", "む", "め", "も"},
             {"や", "「", "ゆ", "」", "よ"},   // 行 7 = や行(画面の 3 行目の真ん中)
             {"ら", "り", "る", "れ", "ろ"},   // 行 8 = ら行(画面の 3 行目の右)
-            {"わ", "を", "ん", "ー", null},
-            {"、", "。", "？", "！", null},
+            {"わ", "を", "ん", "ー", "〜"},
+            {"、", "。", "？", "！", "…"},
         };
         for (int k = 0; k < expect.length; k++) {
             for (int d = 0; d < 5; d++) {
@@ -423,9 +423,9 @@ public class FlickHarness {
                    expect[k][d], "KeyLayout[" + k + "][" + d + "]");
             }
         }
-        // isPunctuation: 、。？！「」 だけ true。
-        String[] punct = {"、", "。", "？", "！", "「", "」"};
-        String[] kana = {"あ", "か", "や", "わ", "ー", "ん", "を", "つ"};
+        // isPunctuation: 、。？！…「」 だけ true。
+        String[] punct = {"、", "。", "？", "！", "…", "「", "」"};
+        String[] kana = {"あ", "か", "や", "わ", "ー", "〜", "ん", "を", "つ"};
         for (String c : punct) {
             if (!dev.kanade.ime.KeyLayout.isPunctuation(c))
                 throw new AssertionError(c + " は句読点のはず");
@@ -658,6 +658,14 @@ public class FlickHarness {
             throw new AssertionError("プレビューの 1 マスが小さすぎる");
         if (dev.kanade.ime.PreviewMetrics.KEY_HEIGHT_DP != 64)
             throw new AssertionError("キーの高さが 64dp でない");
+        if (dev.kanade.ime.PreviewMetrics.clampOrigin(150f, 108f, 300f) != 96f)
+            throw new AssertionError("通常位置のプレビュー座標がずれている");
+        if (dev.kanade.ime.PreviewMetrics.clampOrigin(20f, 108f, 300f) != 0f)
+            throw new AssertionError("上端/左端からはみ出した座標が 0 に丸められない");
+        if (dev.kanade.ime.PreviewMetrics.clampOrigin(268f, 108f, 300f) != 192f)
+            throw new AssertionError("最下段のプレビューが下端内にクランプされない");
+        if (dev.kanade.ime.PreviewMetrics.clampOrigin(50f, 108f, 80f) != 0f)
+            throw new AssertionError("親が小さい場合に 0 にならない");
 
         // 色(不透明で、選んでいる候補が分かる)。
         int[] colors = {

@@ -363,9 +363,11 @@ public class KanadeIme extends InputMethodService {
         root.addView(column, new FrameLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // プレビューは最後に足す(FrameLayout は後から足した子を上に描く)。
+        // プレビューは最後に足し、Button の既定 elevation(2dp/押下時8dp) より確実に手前に描く。
         flickPreview = buildFlickPreview();
         flickPreview.setVisibility(View.GONE);
+        flickPreview.setElevation(dp(24));
+        flickPreview.setTranslationZ(dp(24));
         final int previewSize = dp(PreviewMetrics.CELL_DP) * 3;
         root.addView(flickPreview, new FrameLayout.LayoutParams(
             previewSize, previewSize));
@@ -558,8 +560,15 @@ public class KanadeIme extends InputMethodService {
         final float centerX = keyLocation[0] - parentLocation[0] + key.getWidth() / 2f;
         final float centerY = keyLocation[1] - parentLocation[1] + key.getHeight() / 2f;
         final float size = dp(PreviewMetrics.CELL_DP) * 3;
-        flickPreview.setX(centerX - size / 2f);
-        flickPreview.setY(centerY - size / 2f);
+        final float maxRight = parent.getWidth() - parent.getPaddingRight();
+        float maxBottom = parent.getHeight() - parent.getPaddingBottom();
+        if (keyRows != null && keyRows.getHeight() > 0) {
+            int[] rowsLocation = new int[2];
+            keyRows.getLocationOnScreen(rowsLocation);
+            maxBottom = rowsLocation[1] - parentLocation[1] + keyRows.getHeight();
+        }
+        flickPreview.setX(PreviewMetrics.clampOrigin(centerX, size, maxRight));
+        flickPreview.setY(PreviewMetrics.clampOrigin(centerY, size, maxBottom));
         flickPreview.setVisibility(View.VISIBLE);
         flickPreview.bringToFront();
     }
