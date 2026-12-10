@@ -159,6 +159,7 @@ STDMETHODIMP KanadeTextService::Deactivate() {
 }
 
 void KanadeTextService::ResetState() {
+    swallowF7KeyUp_ = false;
     candidateWindow_.Hide();
     KanadeEngineHost::Instance().Reset();
     if (composition_) {
@@ -314,6 +315,9 @@ STDMETHODIMP KanadeTextService::OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM
 
     kanade::SessionOutput out = KanadeEngineHost::Instance().ProcessKey(input);
     *pfEaten = out.consumed ? TRUE : FALSE;
+    if (out.consumed && wParam == VK_F7) {
+        swallowF7KeyUp_ = true;
+    }
     if (out.consumed && pic) {
         auto* session = new KanadeEditSession(this, pic, std::move(out));
         HRESULT hrSession = S_OK;
@@ -323,13 +327,20 @@ STDMETHODIMP KanadeTextService::OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM
     return S_OK;
 }
 
-STDMETHODIMP KanadeTextService::OnTestKeyUp(ITfContext* /*pic*/, WPARAM /*wParam*/, LPARAM /*lParam*/, BOOL* pfEaten) {
-    if (pfEaten) *pfEaten = FALSE;
+STDMETHODIMP KanadeTextService::OnTestKeyUp(ITfContext* /*pic*/, WPARAM wParam, LPARAM /*lParam*/, BOOL* pfEaten) {
+    if (!pfEaten) return E_INVALIDARG;
+    *pfEaten = (wParam == VK_F7 && swallowF7KeyUp_) ? TRUE : FALSE;
     return S_OK;
 }
 
-STDMETHODIMP KanadeTextService::OnKeyUp(ITfContext* /*pic*/, WPARAM /*wParam*/, LPARAM /*lParam*/, BOOL* pfEaten) {
-    if (pfEaten) *pfEaten = FALSE;
+STDMETHODIMP KanadeTextService::OnKeyUp(ITfContext* /*pic*/, WPARAM wParam, LPARAM /*lParam*/, BOOL* pfEaten) {
+    if (!pfEaten) return E_INVALIDARG;
+    if (wParam == VK_F7 && swallowF7KeyUp_) {
+        swallowF7KeyUp_ = false;
+        *pfEaten = TRUE;
+        return S_OK;
+    }
+    *pfEaten = FALSE;
     return S_OK;
 }
 

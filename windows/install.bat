@@ -16,6 +16,7 @@ echo Kanade Windows 版をインストールします: %DST_DIR%
 if not exist "%DST_DIR%" mkdir "%DST_DIR%"
 if not exist "%DST_DIR%\dict" mkdir "%DST_DIR%\dict"
 
+if exist "%DST_DIR%\kanade_tsf.dll" ren "%DST_DIR%\kanade_tsf.dll" "kanade_tsf_%RANDOM%.old" 2>nul
 copy /Y "%SRC_DIR%kanade_tsf.dll" "%DST_DIR%\kanade_tsf.dll" >nul
 copy /Y "%SRC_DIR%dict\SKK-JISYO.L" "%DST_DIR%\dict\SKK-JISYO.L" >nul
 copy /Y "%SRC_DIR%dict\mozc.bin" "%DST_DIR%\dict\mozc.bin" >nul

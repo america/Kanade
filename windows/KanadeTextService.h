@@ -62,6 +62,7 @@ private:
     DWORD threadMgrEventSinkCookie_ = TF_INVALID_COOKIE;
     ITfComposition* composition_ = nullptr;
     bool kanaMode_ = true;
+    bool swallowF7KeyUp_ = false;
     CandidateWindow candidateWindow_;
 };
 
