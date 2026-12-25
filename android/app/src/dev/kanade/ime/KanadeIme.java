@@ -37,6 +37,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
@@ -44,6 +45,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * かなの 12 キーのフリック入力の画面。打ったかなを C++ のセッションへ nativeProcessKey で送り、
@@ -58,6 +61,8 @@ public class KanadeIme extends InputMethodService {
     private static final int NO_REPEAT_KEY = -1;
     private static final String PREFS_NAME = "kanade_prefs";
     private static final String PREF_SKIN = "skin_index";
+    private static final String PREF_EMOJI_HISTORY = "emoji_history";
+    private static final int MINI_BAR_HEIGHT_DP = 36;
     private static final int STYLE_CHAR = 0;
     private static final int STYLE_FUNC = 1;
     private static final int STYLE_PRIMARY = 2;
@@ -91,6 +96,16 @@ public class KanadeIme extends InputMethodService {
     private LinearLayout suggestPanel;
     // キーの 4 行を入れる入れ物。モードを切り替えるときは、ここの中身だけを入れ替える(6.3)。
     private LinearLayout keyRows;
+    // キーボード上部のミニバー(🎨・😀)。
+    private LinearLayout miniBar;
+    // 絵文字ピッカーのパネル。
+    private LinearLayout emojiPanel;
+    private LinearLayout emojiTabRow;
+    private ScrollView emojiScroll;
+    private LinearLayout emojiGrid;
+    private boolean emojiMode;
+    private int emojiCategory = EmojiCatalog.CATEGORY_SMILEYS;
+    private List<String> emojiHistory = new ArrayList<>();
 
     // 今の入力モード(かな/英字/数字)。UI スレッドだけが触る。欄の中では保つ(6.2)。
     private int inputMode = KeyLayout.KANA;
@@ -130,7 +145,9 @@ public class KanadeIme extends InputMethodService {
     @Override
     public void onCreate() {
         super.onCreate();
-        skinIndex = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getInt(PREF_SKIN, 0);
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        skinIndex = prefs.getInt(PREF_SKIN, 0);
+        emojiHistory = EmojiHistory.deserialize(prefs.getString(PREF_EMOJI_HISTORY, ""));
         uiHandler = new Handler(Looper.getMainLooper());
         engineThread = new HandlerThread("kanade-engine");
         engineThread.start();
@@ -317,10 +334,14 @@ public class KanadeIme extends InputMethodService {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
 
-        // 一番上の段のキーでもプレビューの「上」のマスが収まるよう、上端に余白を置く(2.3)。
-        View topSpace = new View(this);
-        column.addView(topSpace, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(PreviewMetrics.TOP_SPACE_DP)));
+        // 上部のミニバー(🎨・😀)。一番上の段の上フリックプレビュー余白も兼ねる。
+        miniBar = new LinearLayout(this);
+        miniBar.setOrientation(LinearLayout.HORIZONTAL);
+        miniBar.setGravity(Gravity.CENTER_VERTICAL);
+        miniBar.setPadding(dp(4), dp(2), dp(4), dp(2));
+        fillMiniBar();
+        column.addView(miniBar, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(MINI_BAR_HEIGHT_DP)));
 
         // 候補の一覧(変換中だけ出す。キーの上に横一列。3.5)。
         candidatePanel = new LinearLayout(this);
@@ -359,6 +380,15 @@ public class KanadeIme extends InputMethodService {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         // 読み込み中・失敗の間は、キー行の場所にそのメッセージを出す(5.)。
         fillKeyRowsOrMessage();
+
+        // 絵文字ピッカーのパネル(通常キーボードと同じ高さで差し替える)。
+        emojiPanel = new LinearLayout(this);
+        emojiPanel.setOrientation(LinearLayout.VERTICAL);
+        emojiPanel.setVisibility(View.GONE);
+        column.addView(emojiPanel, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(PreviewMetrics.KEY_HEIGHT_DP * 4 + MINI_BAR_HEIGHT_DP)));
+        applyPanelVisibility();
 
         root.addView(column, new FrameLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -425,12 +455,7 @@ public class KanadeIme extends InputMethodService {
                 }
                 int keyIndex = KeyLayout.keyIndexAt(row, col);
                 View cell;
-                if (row == 0 && col == 0) {
-                    // 左上(空き位置)にスキン切り替えボタンを置く。
-                    Button button = keyButton("🎨", 16, STYLE_FUNC);
-                    onClickWithHaptic(button, this::cycleSkin);
-                    cell = button;
-                } else if (KeyLayout.isModeSwitchKey(row, col)) {
+                if (KeyLayout.isModeSwitchKey(row, col)) {
                     // かなと英字の切り替えキー。機能キーより先に判定する(9.3)。
                     Button button = keyButton(label, 14, STYLE_FUNC);
                     onClickWithHaptic(button, this::onModeSwitchKey);
@@ -512,7 +537,260 @@ public class KanadeIme extends InputMethodService {
     private void refreshKeyboard() {
         stopRepeat();
         hideFlickPreview();
+        fillMiniBar();
         fillKeyRowsOrMessage();
+        if (emojiMode) {
+            fillEmojiPanel();
+        }
+        applyPanelVisibility();
+    }
+
+    // ---- ミニバーと絵文字ピッカー ----
+
+    private void fillMiniBar() {
+        if (miniBar == null) {
+            return;
+        }
+        miniBar.removeAllViews();
+        int buttonWidth = dp(44);
+        int buttonHeight = dp(32);
+        Button skinBtn = keyButton("🎨", 16, STYLE_FUNC);
+        onClickWithHaptic(skinBtn, this::cycleSkin);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(buttonWidth, buttonHeight);
+        sp.setMargins(dp(2), 0, dp(4), 0);
+        miniBar.addView(skinBtn, sp);
+
+        Button emojiBtn = keyButton("😀", 16, STYLE_FUNC);
+        onClickWithHaptic(emojiBtn, this::openEmojiPanel);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(buttonWidth, buttonHeight);
+        ep.setMargins(dp(2), 0, dp(2), 0);
+        miniBar.addView(emojiBtn, ep);
+    }
+
+    private void applyPanelVisibility() {
+        if (emojiPanel == null || keyRows == null || miniBar == null) {
+            return;
+        }
+        if (emojiMode) {
+            miniBar.setVisibility(View.GONE);
+            keyRows.setVisibility(View.GONE);
+            clearCandidates();
+            clearSuggestions();
+            emojiPanel.setVisibility(View.VISIBLE);
+        } else {
+            emojiPanel.setVisibility(View.GONE);
+            miniBar.setVisibility(View.VISIBLE);
+            keyRows.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void openEmojiPanel() {
+        stopRepeat();
+        hideFlickPreview();
+        commitEnComposing();
+        confirmKanaBeforeSwitching();
+        emojiMode = true;
+        fillEmojiPanel();
+        applyPanelVisibility();
+    }
+
+    private void closeEmojiPanel(int targetMode) {
+        stopRepeat();
+        emojiMode = false;
+        if (targetMode >= 0 && targetMode != inputMode) {
+            switchToMode(targetMode);
+        } else {
+            applyPanelVisibility();
+            refreshKeyboard();
+        }
+    }
+
+    private void fillEmojiPanel() {
+        if (emojiPanel == null) {
+            return;
+        }
+        emojiPanel.removeAllViews();
+        SkinTheme s = skin();
+
+        // 上段: カテゴリタブ 9 個
+        emojiTabRow = new LinearLayout(this);
+        emojiTabRow.setOrientation(LinearLayout.HORIZONTAL);
+        emojiTabRow.setBackgroundColor(s.funcBg);
+        int tabCount = EmojiCatalog.categoryCount();
+        for (int i = 0; i < tabCount; i++) {
+            final int cat = i;
+            LinearLayout tabCell = new LinearLayout(this);
+            tabCell.setOrientation(LinearLayout.VERTICAL);
+            tabCell.setGravity(Gravity.CENTER);
+
+            TextView icon = new TextView(this);
+            icon.setText(EmojiCatalog.tabIcon(cat));
+            icon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            icon.setGravity(Gravity.CENTER);
+            icon.setTextColor(cat == emojiCategory ? s.keyText : s.funcText);
+            icon.setAlpha(cat == emojiCategory ? 1.0f : 0.65f);
+            tabCell.addView(icon, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            View indicator = new View(this);
+            indicator.setBackgroundColor(cat == emojiCategory ? s.accentBg : 0x00000000);
+            tabCell.addView(indicator, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(3)));
+
+            onClickWithHaptic(tabCell, () -> {
+                if (emojiCategory != cat) {
+                    emojiCategory = cat;
+                    fillEmojiPanel();
+                }
+            });
+            emojiTabRow.addView(tabCell, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        }
+        emojiPanel.addView(emojiTabRow, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
+
+        // 中段: スクロール可能な 7 列グリッド
+        emojiScroll = new ScrollView(this);
+        emojiScroll.setVerticalScrollBarEnabled(true);
+        emojiGrid = new LinearLayout(this);
+        emojiGrid.setOrientation(LinearLayout.VERTICAL);
+        emojiGrid.setPadding(dp(4), dp(4), dp(4), dp(4));
+        fillEmojiGrid();
+        emojiScroll.addView(emojiGrid, new ScrollView.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        emojiPanel.addView(emojiScroll, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 下段: ボトムバー(あいう / 123 / 😀 / ⌫)
+        LinearLayout bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        bottomBar.setBackgroundColor(s.funcBg);
+        bottomBar.setPadding(dp(4), dp(2), dp(4), dp(2));
+
+        Button kanaBtn = keyButton("あいう", 14, STYLE_FUNC);
+        onClickWithHaptic(kanaBtn, () -> closeEmojiPanel(KeyLayout.KANA));
+        LinearLayout.LayoutParams bp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f);
+        bp1.setMargins(dp(2), dp(2), dp(2), dp(2));
+        bottomBar.addView(kanaBtn, bp1);
+
+        Button numBtn = keyButton("123", 14, STYLE_FUNC);
+        onClickWithHaptic(numBtn, () -> closeEmojiPanel(KeyLayout.NUM));
+        LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        bp2.setMargins(dp(2), dp(2), dp(2), dp(2));
+        bottomBar.addView(numBtn, bp2);
+
+        // 絵文字タブ選択中表示(タップで元のモードへ戻る)
+        LinearLayout activeEmojiWrap = new LinearLayout(this);
+        activeEmojiWrap.setOrientation(LinearLayout.VERTICAL);
+        activeEmojiWrap.setGravity(Gravity.CENTER);
+        TextView activeEmojiText = new TextView(this);
+        activeEmojiText.setText("😀");
+        activeEmojiText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        activeEmojiText.setGravity(Gravity.CENTER);
+        activeEmojiText.setTextColor(s.keyText);
+        activeEmojiWrap.addView(activeEmojiText, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        View activeLine = new View(this);
+        activeLine.setBackgroundColor(s.accentBg);
+        activeEmojiWrap.addView(activeLine, new LinearLayout.LayoutParams(
+            dp(28), dp(3)));
+        onClickWithHaptic(activeEmojiWrap, () -> closeEmojiPanel(-1));
+        LinearLayout.LayoutParams bp3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        bp3.setMargins(dp(2), dp(2), dp(2), dp(2));
+        bottomBar.addView(activeEmojiWrap, bp3);
+
+        // 削除キー(長押しリピート対応)
+        Button delBtn = keyButton("⌫", 18, STYLE_FUNC);
+        delBtn.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    view.setPressed(true);
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    onFunctionKey(KanadeJni.KEY_BACKSPACE);
+                    startRepeat(KanadeJni.KEY_BACKSPACE);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    view.setPressed(false);
+                    stopRepeat();
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        LinearLayout.LayoutParams bp4 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f);
+        bp4.setMargins(dp(2), dp(2), dp(2), dp(2));
+        bottomBar.addView(delBtn, bp4);
+
+        emojiPanel.addView(bottomBar, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+    }
+
+    private void fillEmojiGrid() {
+        if (emojiGrid == null) {
+            return;
+        }
+        emojiGrid.removeAllViews();
+        final String[] items;
+        if (emojiCategory == EmojiCatalog.CATEGORY_RECENT) {
+            items = emojiHistory.toArray(new String[0]);
+        } else {
+            items = EmojiCatalog.emojisOf(emojiCategory);
+        }
+        SkinTheme s = skin();
+        if (items.length == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("最近使った絵文字はありません");
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            empty.setTextColor(s.funcText);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(32), dp(16), dp(32));
+            emojiGrid.addView(empty, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            return;
+        }
+        final int cols = EmojiCatalog.COLUMNS;
+        final int cellHeight = dp(44);
+        for (int i = 0; i < items.length; i += cols) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < cols; c++) {
+                int idx = i + c;
+                if (idx < items.length) {
+                    final String emoji = items[idx];
+                    TextView cell = new TextView(this);
+                    cell.setText(emoji);
+                    cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+                    cell.setGravity(Gravity.CENTER);
+                    cell.setTextColor(s.keyText);
+                    GradientDrawable pressed = new GradientDrawable();
+                    pressed.setColor(s.keyPressedBg);
+                    pressed.setCornerRadius(dp(6));
+                    StateListDrawable bg = new StateListDrawable();
+                    bg.addState(new int[] {android.R.attr.state_pressed}, pressed);
+                    bg.addState(new int[] {}, new GradientDrawable());
+                    cell.setBackground(bg);
+                    onClickWithHaptic(cell, () -> onEmojiTap(emoji));
+                    row.addView(cell, new LinearLayout.LayoutParams(0, cellHeight, 1f));
+                } else {
+                    row.addView(new View(this), new LinearLayout.LayoutParams(0, cellHeight, 1f));
+                }
+            }
+            emojiGrid.addView(row, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, cellHeight));
+        }
+    }
+
+    private void onEmojiTap(String emoji) {
+        commitDirect(emoji);
+        if (!fieldSensitive) {
+            emojiHistory = EmojiHistory.record(emojiHistory, emoji);
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(PREF_EMOJI_HISTORY, EmojiHistory.serialize(emojiHistory))
+                .apply();
+        }
     }
 
     // フリックのプレビュー(十字の 3 × 3 マス。文字の無い方向は空ける)。
@@ -1326,6 +1604,7 @@ public class KanadeIme extends InputMethodService {
             inputMode = initialMode == KeyLayout.KANA ? lastUserMode : initialMode;
         }
         fieldInitialMode = initialMode;
+        emojiMode = false;
         refreshKeyboard();
         final int generation = ++fieldGeneration;
         clearCandidates();
