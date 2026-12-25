@@ -451,10 +451,8 @@ void KanadeSession::PerformAction(KeyAction action, const KeyInput& input) {
         }
         break;
     case KeyAction::CommitHiragana:
-        // 変換せずに確定した文字列は、表示の字 = 表記 として学習する。
-        if (!sensitive_) {
-            LearnTypedText(text);
-        }
+        // 無変換確定(ひらがなのまま Enter)を学習すると、以降その読みを
+        // 変換してもひらがなが漢字候補より先頭に出てしまうため学習しない。
         CommitAndReset(text);
         break;
     case KeyAction::CommitKatakana:

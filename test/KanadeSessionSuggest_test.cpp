@@ -270,8 +270,8 @@ TEST_F(KanadeSessionSuggestTest, EnterCommitClearsTheSuggestionUntilTheNextKey) 
     EXPECT_TRUE(committed.suggestions.empty());
     EXPECT_EQ(session_->mode(), InputMode::Idle);
     const SessionOutput next = Key(KeyKind::Letter, "ね");  // 次の 1 打で新しい帯
-    // Enter の確定で「ねこ」も学習されるので、2件になる。
-    EXPECT_EQ(next.suggestions, (std::vector<std::string>{"ねこ", "猫"}));
+    // Enter の確定では「ねこ」を学習しないので、「猫」のみになる。
+    EXPECT_EQ(next.suggestions, (std::vector<std::string>{"猫"}));
 }
 
 // ---------------------------------------------------------------------------

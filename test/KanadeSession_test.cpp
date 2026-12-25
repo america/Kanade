@@ -219,8 +219,8 @@ TEST_F(KanadeSessionTest, EnterCommitsTheCompositionAsHiragana) {
     EXPECT_EQ(out.committed, "ねこ");
     EXPECT_EQ(out.preedit, "");
     EXPECT_EQ(session_->mode(), InputMode::Idle);
-    // 変換せずに確定した文字列は、(読み, 表記) = (ねこ, ねこ) で学習する。
-    EXPECT_EQ(learning_.Count("ねこ", "ねこ"), 1u);
+    // 変換せずに入力文字列をそのまま確定した場合は、学習に記録しない。
+    EXPECT_EQ(learning_.Count("ねこ", "ねこ"), 0u);
 }
 
 // ---------------------------------------------------------------------------
@@ -568,4 +568,18 @@ TEST_F(KanadeSessionTest, F7CommitsKatakanaAndLearnsIt) {
     EXPECT_TRUE(out2.consumed);
     EXPECT_EQ(out2.committed, "ネコ");
     EXPECT_EQ(learning_.Count("ねこ", "ネコ"), 2u);
+}
+
+TEST_F(KanadeSessionTest, CommitHiraganaDoesNotOverrideConvertedCandidate) {
+    ASSERT_NO_FATAL_FAILURE(Build());
+    TypeKana("ねこ");
+    const SessionOutput committed = Key(KeyKind::Enter);
+    EXPECT_TRUE(committed.consumed);
+    EXPECT_EQ(committed.committed, "ねこ");
+    EXPECT_EQ(learning_.Count("ねこ", "ねこ"), 0u);
+
+    TypeKana("ねこ");
+    const SessionOutput conv = Space();
+    ASSERT_FALSE(conv.candidates.empty());
+    EXPECT_EQ(conv.candidates[0], "猫");
 }
