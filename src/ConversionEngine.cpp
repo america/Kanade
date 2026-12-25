@@ -87,6 +87,22 @@ bool NeedsConclusionCheck(const std::string& reading) {
     return false;
 }
 
+// 読みにひらがな(U+3041〜U+3096)が含まれるか。
+bool HasHiragana(const std::string& reading) {
+    for (size_t i = 0; i < reading.size();) {
+        uint32_t code = 0;
+        size_t length = 1;
+        if (!NextCodePoint(reading, i, &code, &length)) {
+            return false;
+        }
+        if (code >= 0x3041 && code <= 0x3096) {
+            return true;
+        }
+        i += length;
+    }
+    return false;
+}
+
 // 先頭の1文字(UTF-8 のバイト列)。空なら空。
 std::string FirstCharacter(const std::string& text) {
     if (text.empty()) {
@@ -167,12 +183,19 @@ bool ConversionEngine::UsesSentenceConversion(const std::string& reading) const 
     if (!dictionary_.Lookup(reading).empty()) {
         return false;
     }
-    // トリガが立つ読みだけ、結論の先頭の1文字を、読みの先頭と比べる(設計書 3.2・D9)。
+    // トリガが立つ読みだけ、結論を読みと比べる(設計書 3.2・D9)。
+    // ひらがなを含む読み(例: 1じかん → 1時間)は、結論全体が読みと同じときだけ除外する。
+    // ひらがなを含まない読み(例: 1.5, 1,000)は、先頭1文字が同じなら除外する。
     if (NeedsConclusionCheck(reading)) {
         const std::string conclusion = sentence_->Conclusion(reading);
-        if (!conclusion.empty() &&
-            FirstCharacter(conclusion) == FirstCharacter(reading)) {
-            return false;
+        if (!conclusion.empty()) {
+            if (HasHiragana(reading)) {
+                if (conclusion == reading) {
+                    return false;
+                }
+            } else if (FirstCharacter(conclusion) == FirstCharacter(reading)) {
+                return false;
+            }
         }
     }
     return true;

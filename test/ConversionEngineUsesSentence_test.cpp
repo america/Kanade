@@ -251,3 +251,26 @@ TEST(UsesSentenceConversionTest, DoesNotChangeWhatConvertReturns) {
     EXPECT_EQ(engine.Convert("ほんがすいたい"), before);
     EXPECT_EQ(before, (std::vector<std::string>{"文"}));
 }
+
+TEST(UsesSentenceConversionTest, DigitPrefixWithHiraganaUsesSentenceConversion) {
+    class FixedConclusionConverter : public SentenceConverter {
+    public:
+        explicit FixedConclusionConverter(std::string output) : output_(std::move(output)) {}
+        std::vector<std::string> Convert(const std::string&) const override { return {output_}; }
+        std::string Conclusion(const std::string&) const override { return output_; }
+    private:
+        std::string output_;
+    };
+
+    Dictionary dictionary(kTestDictPath);
+    // 数字始まりでもひらがなを含み結論が変化する読み(例: 1じかん -> 1時間)は文の変換を使う。
+    FixedConclusionConverter oneHour("1時間");
+    ConversionEngine engineOneHour(dictionary, nullptr, &oneHour);
+    EXPECT_TRUE(engineOneHour.UsesSentenceConversion("1じかん"));
+    EXPECT_EQ(engineOneHour.Convert("1じかん"), (std::vector<std::string>{"1時間"}));
+
+    // ひらがなを含んでも結論全体が読みと同じ(例: あー -> あー)なら文の変換を使わない。
+    FixedConclusionConverter unchanged("あー");
+    ConversionEngine engineUnchanged(dictionary, nullptr, &unchanged);
+    EXPECT_FALSE(engineUnchanged.UsesSentenceConversion("あー"));
+}
