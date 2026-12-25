@@ -272,3 +272,21 @@ TEST_F(RealDataSentenceTest, MugichaGaSuitaiHasTheWantedSentenceInItsCandidates)
     }
     EXPECT_TRUE(found);
 }
+
+TEST_F(RealDataSentenceTest, NomuAndItsConjugationsConvertToNomuInsteadOfNoMu) {
+    // boundary.def の文頭・文末罰則(PrefixPenalty・SuffixPenalty)により、
+    // 文頭の助詞「の」+「無/見ます/見たい/見に行く」への誤分割を防ぎ「飲む」系が1位になる。
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"のむ", "飲む"},
+        {"のみます", "飲みます"},
+        {"のみたい", "飲みたい"},
+        {"のんだ", "飲んだ"},
+        {"のみにいく", "飲みに行く"},
+    };
+    for (const auto& [reading, expected] : cases) {
+        SCOPED_TRACE(reading);
+        const Candidates result = converter_->Convert(reading);
+        ASSERT_FALSE(result.empty());
+        EXPECT_EQ(result.front(), expected);
+    }
+}

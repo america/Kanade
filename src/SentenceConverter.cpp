@@ -155,14 +155,17 @@ void MozcSentenceConverter::VisitPaths(const std::string& reading, Visit visit) 
                                             chars[i].second - chars[i].first)});
 
         // 語ごとに、前の状態からの最良の経路を作る。
+        const BoundaryRules* rules = data_.boundaryRules();
         for (const Node& node : nodes) {
+            const int64_t prefixPenalty =
+                (i == 0 && rules != nullptr) ? rules->PrefixPenalty(node.lid) : 0;
             std::map<std::string, SentencePath> best;
             for (const auto& [prevRid, paths] : ends[chars[i].first]) {
                 const int64_t connection =
                     data_.TransitionCost(prevRid, node.lid);
                 for (const SentencePath& path : paths) {
                     SentencePath next;
-                    next.cost = path.cost + connection + node.cost + options_.tokenPenalty;
+                    next.cost = path.cost + connection + node.cost + prefixPenalty + options_.tokenPenalty;
                     next.text = path.text + node.surface;
                     next.tokens = path.tokens;
                     next.tokens.push_back(
@@ -197,13 +200,16 @@ void MozcSentenceConverter::VisitPaths(const std::string& reading, Visit visit) 
         }
     }
 
-    // 文末: 最後の語の右の品詞番号 → 品詞番号 0 のつながりを足す。
+    // 文末: 最後の語の右の品詞番号 → 品詞番号 0 のつながりと文末罰則を足す。
+    const BoundaryRules* finalRules = data_.boundaryRules();
     std::map<std::string, SentencePath> finalCosts;
     for (const auto& [lastRid, paths] : ends[reading.size()]) {
         const int64_t connection = data_.TransitionCost(lastRid, 0);
+        const int64_t suffixPenalty =
+            (finalRules != nullptr) ? finalRules->SuffixPenalty(lastRid) : 0;
         for (const SentencePath& path : paths) {
             SentencePath finished = path;
-            finished.cost = path.cost + connection;
+            finished.cost = path.cost + connection + suffixPenalty;
             const auto it = finalCosts.find(finished.text);
             if (it == finalCosts.end()) {
                 finalCosts.emplace(finished.text, std::move(finished));
