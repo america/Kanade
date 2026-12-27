@@ -7,7 +7,6 @@ set(TEST_SOURCES
   LearningStore_test.cpp
   CandidateBuilder_test.cpp
   KeyDispatch_test.cpp
-  Punctuation_test.cpp
   Okurigana_test.cpp
   OkuriganaConversion_test.cpp
   UserDictionary_test.cpp
@@ -32,7 +31,7 @@ set(TEST_SOURCES
   Suggester_test.cpp
   SuggesterRealData_test.cpp
   KeyDispatchSymbol_test.cpp
-  RenameKanade_test.cpp
+  DataPath_test.cpp
   AndroidBuild_test.cpp
   CandidatePager_test.cpp
   KanadeSession_test.cpp
@@ -46,7 +45,7 @@ set(CMAKE_CXX_FLAGS "--coverage")
 add_executable(runTests ${TEST_SOURCES})
 
 # Add the sources to the executable
-target_sources(runTests PRIVATE ../src/Dictionary.cpp ../src/ConversionEngine.cpp ../src/LearningStore.cpp ../src/RomajiConverter.cpp ../src/KeyDispatch.cpp ../src/CandidateBuilder.cpp ../src/Punctuation.cpp ../src/Okurigana.cpp ../src/MozcData.cpp ../src/MozcDataBin.cpp ../src/SentenceConverter.cpp ../src/BoundaryRules.cpp ../src/ConversionSession.cpp ../src/SegmentedConverter.cpp ../src/Composition.cpp ../src/Suggester.cpp ../src/CandidatePager.cpp ../src/KanadeSession.cpp)
+target_sources(runTests PRIVATE ../src/Dictionary.cpp ../src/ConversionEngine.cpp ../src/LearningStore.cpp ../src/RomajiConverter.cpp ../src/KeyDispatch.cpp ../src/CandidateBuilder.cpp ../src/Okurigana.cpp ../src/MozcData.cpp ../src/MozcDataBin.cpp ../src/SentenceConverter.cpp ../src/BoundaryRules.cpp ../src/ConversionSession.cpp ../src/SegmentedConverter.cpp ../src/Composition.cpp ../src/Suggester.cpp ../src/CandidatePager.cpp ../src/KanadeSession.cpp)
 
 # Find Gtest package
 find_package(GTest REQUIRED)

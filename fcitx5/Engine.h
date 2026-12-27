@@ -148,7 +148,9 @@ private:
     // ---- サジェスト ----
 
     // 入力中に候補があるかを調べて、窓(選択なし)を出し直す。窓が要らないときは、閉じる。
-    void refreshSuggestions(fcitx::InputContext *ic, EngineState *state);
+    // predictionsSelected は、予測の一覧から戻ったときの選択(続けて予測を開き直すとき)。-1 なら窓。
+    void refreshSuggestions(fcitx::InputContext *ic, EngineState *state,
+                            int predictionsSelected = -1);
 
     // 窓・予測の一覧の preedit。予測の一覧では、選択中の候補の表記を HighLight で載せる。
     void updateSuggestionPreedit(fcitx::InputContext *ic, EngineState *state);

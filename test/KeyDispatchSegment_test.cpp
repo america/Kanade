@@ -20,8 +20,6 @@
 // 素通し(キーを握らず、アプリへ渡す)は PassThrough。
 
 #include "../include/KeyDispatch.h"
-#include "SuggestKeyCompat.h"
-#include "SymbolKeyCompat.h"
 
 #include <gtest/gtest.h>
 
@@ -89,7 +87,7 @@ const std::vector<Cell>& Table() {
         // ---- Idle: ローマ字を打っておらず、候補も出ていない ----
         {InputMode::Idle, KeyKind::Letter, KeyAction::AppendLetter},            // [今のまま]
         {InputMode::Idle, KeyKind::Punctuation, KeyAction::AppendLetter},       // [変更 2026-11-24] 確定せず、バッファに足す
-        {InputMode::Idle, KeyKind::Space, ExpectedCommitFullWidthSpace()},      // [変更 記号の段] 全角の空白を確定する
+        {InputMode::Idle, KeyKind::Space, KeyAction::CommitFullWidthSpace},     // [変更 記号の段] 全角の空白を確定する
         {InputMode::Idle, KeyKind::Down, KeyAction::PassThrough},               // [今のまま]
         {InputMode::Idle, KeyKind::Up, KeyAction::PassThrough},                 // [今のまま]
         {InputMode::Idle, KeyKind::PageDown, KeyAction::PassThrough},           // [今のまま]
@@ -212,8 +210,8 @@ TEST(KeyDispatchSegmentTest, LeftAndRightComeAfterBackspaceAndBeforeOther) {
               static_cast<int>(KeyKind::Backspace) + 1);
     EXPECT_EQ(static_cast<int>(KeyKind::Right),
               static_cast<int>(KeyKind::Left) + 1);
-    for (const KeyKind kind : {KeyKind::Delete, KeyKind::Home, KeyKind::End, KindTab(),
-                               KindShiftTab(), KindShiftEnter(), KindShiftSpace(),
+    for (const KeyKind kind : {KeyKind::Delete, KeyKind::Home, KeyKind::End, KeyKind::Tab,
+                               KeyKind::ShiftTab, KeyKind::ShiftEnter, KeyKind::ShiftSpace,
                                KeyKind::F7}) {
         EXPECT_GT(static_cast<int>(kind), static_cast<int>(KeyKind::Right))
             << KindName(kind);
