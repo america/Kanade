@@ -1,11 +1,14 @@
-// 文の変換の受け入れテスト: SentenceAnalyzer / MozcSentenceConverter::Analyze
+// 文の変換(2段目)の受け入れテスト: SentenceAnalyzer / MozcSentenceConverter::Analyze
 // (最良の1経路の、語の並び)。
+// 仕様は ~/Documents/Obsidian/LifeVault/22_設計書/ime-project-segment.md「4.2」(不変条件 I1〜I5)。
+//
 //   I1 並びが読みを隙間なく覆う。
 //   I2 Analyze の語の表記をつなげた文字列 = Convert の1位。
-//   I3 Convert の結果は変わらない(期待値ファイルは SentenceConverter_test.cpp。ここでは、
+//   I3 Convert の結果は変わらない(1段目の期待値ファイルは SentenceConverter_test.cpp。ここでは、
 //      Analyze を呼んでも、Convert の結果が変わらないことを確かめる)。
 //   I4 語の内容(表記・左右の品詞番号)。未知語・SKK・個人用の語は、一般名詞の番号。
 //   I5 経路の順序: (1)コスト (2)表記のバイト順 (3)語の数 (4)語ごとの(終了位置、表記のバイト数、左右の品詞番号)。
+//
 // 小さい偽データ(test/data/mozc_mini/)の期待値は、参照実装(tools/segment_reference.py の
 // --sentence、tools/sentence_reference.py の --analyze)で計算した。I5 の項目ごとの確認には、
 // このファイルの中で作る、さらに小さなデータを使う。
@@ -171,7 +174,7 @@ TEST_F(MiniAnalyzeTest, AFarWordThatNeedsALaterStartStillTilesTheReading) {
     EXPECT_EQ(Describe(Analyze("すいたいほん", 1000)), "0-12:衰退(5,5) 12-18:翻(1,1)");
 }
 
-// SKK-JISYO.L と個人用の辞書の語は、左右とも一般名詞の番号の語として、並びに入る。
+// SKK-JISYO.L と個人用の辞書の語(1段目の設計書 4.2)は、左右とも一般名詞の番号の語として、並びに入る。
 class MiniAnalyzeWithDictionaryTest : public MiniAnalyzeTest {
 protected:
     void SetUp() override {
@@ -198,6 +201,28 @@ TEST_F(MiniAnalyzeWithDictionaryTest, AUserWordIsAGeneralNounTokenAndComesFirst)
     EXPECT_EQ(Describe(Analyze("ねこ", 0, &dictionary)), "0-6:寝子(1,1)");
     EXPECT_EQ(Describe(Analyze("ほんがねこ", 0, &dictionary)),
               "0-6:翻(1,1) 6-9:が(2,2) 9-15:寝子(1,1)");
+}
+
+TEST_F(MiniAnalyzeWithDictionaryTest, AnalyzePathsUsesTheSameDictionaryAsConvert) {
+    Dictionary dictionary(dir_.File("skk.txt"));
+    dictionary.SetUserDictionaryPath(dir_.File("user.txt"));
+    for (const char* reading : {"ねこ", "ほんがねこ", "ねこほん", "ねこねこ"}) {
+        SCOPED_TRACE(reading);
+        MozcSentenceConverter converter(*data_, &dictionary, Options(0));
+        const Candidates converted = converter.Convert(reading);
+        const std::vector<AnalyzedPath> paths = converter.AnalyzePaths(reading);
+        ASSERT_FALSE(converted.empty());
+        ASSERT_EQ(paths.size(), converted.size());
+        for (size_t i = 0; i < paths.size(); ++i) {
+            EXPECT_EQ(paths[i].surface, converted[i]) << i;
+            EXPECT_EQ(Join(paths[i].tokens), paths[i].surface) << i;
+            ExpectTiles(reading, paths[i].tokens);
+        }
+    }
+    MozcSentenceConverter converter(*data_, &dictionary, Options(0));
+    const std::vector<AnalyzedPath> neko = converter.AnalyzePaths("ねこ");
+    ASSERT_FALSE(neko.empty());
+    EXPECT_EQ(neko.front().surface, "寝子");
 }
 
 // ---------------------------------------------------------------------------
@@ -269,6 +294,112 @@ TEST_F(MiniAnalyzeTest, TheConverterIsBothASentenceConverterAndASentenceAnalyzer
     EXPECT_EQ(Describe(asAnalyzer.Analyze("すいたい")), "0-6:吸い(3,3) 6-12:たい(4,4)");
 }
 
+// 文節に切る経路を選ぶために、変換の上位の経路を、語の並びつきで返す(設計書 3.)。
+TEST_F(MiniAnalyzeTest, AnalyzePathsHasTheSameSurfacesAndOrderAsConvert) {
+    for (const std::string& reading : MiniReadings()) {
+        SCOPED_TRACE(reading);
+        MozcSentenceConverter converter(*data_, nullptr, Options(0));
+        const Candidates converted = converter.Convert(reading);
+        const std::vector<AnalyzedPath> paths = converter.AnalyzePaths(reading);
+        ASSERT_EQ(paths.size(), converted.size());
+        for (size_t i = 0; i < paths.size(); ++i) {
+            EXPECT_EQ(paths[i].surface, converted[i]) << i;
+            EXPECT_EQ(Join(paths[i].tokens), paths[i].surface) << i;
+            ExpectTiles(reading, paths[i].tokens);
+        }
+    }
+}
+
+TEST_F(MiniAnalyzeTest, AnalyzePathsOfAnEmptyReadingIsEmpty) {
+    MozcSentenceConverter converter(*data_, nullptr, Options(0));
+    EXPECT_TRUE(converter.AnalyzePaths("").empty());
+}
+
+// tokenPenalty・nbest を変えても、AnalyzePaths は Convert と同じ K と順番になる。
+TEST_F(MiniAnalyzeTest, AnalyzePathsFollowsTheSentenceOptions) {
+    for (const std::string& reading : MiniReadings()) {
+        for (int tokenPenalty : {0, -1000, 1000}) {
+            for (size_t nbest : {1u, 2u, 5u}) {
+                SCOPED_TRACE(reading + " tp=" + std::to_string(tokenPenalty) +
+                             " nbest=" + std::to_string(nbest));
+                MozcSentenceConverter converter(*data_, nullptr,
+                                                Options(tokenPenalty, nbest));
+                const Candidates converted = converter.Convert(reading);
+                const std::vector<AnalyzedPath> paths = converter.AnalyzePaths(reading);
+                ASSERT_EQ(paths.size(), converted.size());
+                EXPECT_LE(paths.size(), nbest);
+                for (size_t i = 0; i < paths.size(); ++i) {
+                    EXPECT_EQ(paths[i].surface, converted[i]) << i;
+                    EXPECT_EQ(Join(paths[i].tokens), paths[i].surface) << i;
+                    ExpectTiles(reading, paths[i].tokens);
+                }
+            }
+        }
+    }
+}
+
+// AnalyzePaths を呼んでも、Convert と Analyze の結果は変わらない。先に呼んでも同じ。
+TEST_F(MiniAnalyzeTest, CallingAnalyzePathsDoesNotChangeConvert) {
+    for (const std::string& reading : MiniReadings()) {
+        for (int tokenPenalty : {-1000, 0}) {
+            SCOPED_TRACE(reading + " tp=" + std::to_string(tokenPenalty));
+            MozcSentenceConverter converter(*data_, nullptr, Options(tokenPenalty));
+            const Candidates before = converter.Convert(reading);
+            const std::vector<AnalyzedPath> paths = converter.AnalyzePaths(reading);
+            const Candidates after = converter.Convert(reading);
+            EXPECT_EQ(before, after);
+            EXPECT_FALSE(paths.empty());
+            const Tokens analyzed = converter.Analyze(reading);
+            converter.AnalyzePaths(reading);
+            EXPECT_EQ(Describe(converter.Analyze(reading)), Describe(analyzed));
+
+            MozcSentenceConverter fresh(*data_, nullptr, Options(tokenPenalty));
+            const std::vector<AnalyzedPath> pathsFirst = fresh.AnalyzePaths(reading);
+            EXPECT_FALSE(pathsFirst.empty());
+            EXPECT_EQ(fresh.Convert(reading), before);
+        }
+    }
+}
+
+namespace {
+
+// Analyze だけを実装した古い偽物。AnalyzePaths の既定は、この1経路を返す。
+class AnalyzeOnlyAnalyzer : public SentenceAnalyzer {
+public:
+    explicit AnalyzeOnlyAnalyzer(const Tokens& tokens) : tokens_(tokens) {}
+    Tokens Analyze(const std::string&) const override { return tokens_; }
+
+private:
+    Tokens tokens_;
+};
+
+}  // namespace
+
+TEST(SentenceAnalyzerDefaultTest, AnalyzePathsReturnsTheAnalyzedTokensAsOnePath) {
+    const Tokens tokens = {
+        AnalyzedToken{0, 3, "あ", 1, 1},
+        AnalyzedToken{3, 6, "い", 1, 1},
+    };
+    const AnalyzeOnlyAnalyzer analyzer(tokens);
+    const std::vector<AnalyzedPath> paths = analyzer.AnalyzePaths("あい");
+    ASSERT_EQ(paths.size(), 1u);
+    EXPECT_EQ(paths[0].surface, "あい");
+    ASSERT_EQ(paths[0].tokens.size(), 2u);
+    EXPECT_EQ(paths[0].tokens[0].surface, "あ");
+    EXPECT_EQ(paths[0].tokens[1].surface, "い");
+}
+
+TEST(SentenceAnalyzerDefaultTest, AnalyzePathsOfNoTokensIsEmpty) {
+    const AnalyzeOnlyAnalyzer analyzer(Tokens{});
+    EXPECT_TRUE(analyzer.AnalyzePaths("あい").empty());
+}
+
+TEST(SentenceAnalyzerDefaultTest, AnalyzePathsOfTokensWithEmptySurfacesIsEmpty) {
+    const Tokens tokens = {AnalyzedToken{0, 3, "", 1, 1}};
+    const AnalyzeOnlyAnalyzer analyzer(tokens);
+    EXPECT_TRUE(analyzer.AnalyzePaths("あ").empty());
+}
+
 // ---------------------------------------------------------------------------
 // I5: 経路の順序の項目3・4(同じコスト・同じ表記の、語の切れ目や品詞が違う経路の代表)
 // ---------------------------------------------------------------------------
@@ -310,6 +441,24 @@ std::unique_ptr<MozcData> LoadData(const TempDir& dir, const std::string& dictio
 }
 
 }  // namespace
+
+// 表記が空の語があると、Convert は空の表記の経路も返すが、AnalyzePaths はそれを除く。
+TEST(SentenceAnalyzeEmptySurfaceTest, AnalyzePathsExcludesPathsWithEmptySurface) {
+    TempDir dir;
+    const std::string dictionary = "あ\t1\t1\t0\t\n";
+    std::unique_ptr<MozcData> data = LoadData(dir, dictionary, ZeroConnection());
+    ASSERT_NE(data, nullptr);
+    MozcSentenceConverter converter(*data, nullptr, Options(0));
+    const Candidates converted = converter.Convert("あ");
+    ASSERT_GE(converted.size(), 2u);
+    EXPECT_EQ(converted.front(), "");
+    const std::vector<AnalyzedPath> paths = converter.AnalyzePaths("あ");
+    ASSERT_FALSE(paths.empty());
+    for (const AnalyzedPath& path : paths) {
+        EXPECT_FALSE(path.surface.empty());
+    }
+    EXPECT_EQ(paths.front().surface, "あ");
+}
 
 class TieBreakTest : public ::testing::Test {
 protected:

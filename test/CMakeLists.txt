@@ -1,4 +1,4 @@
-# テストのソースを並べる
+# Specify the test source files
 set(TEST_SOURCES
   Dictionary_test.cpp
   ConversionEngine_test.cpp
@@ -7,6 +7,7 @@ set(TEST_SOURCES
   LearningStore_test.cpp
   CandidateBuilder_test.cpp
   KeyDispatch_test.cpp
+  Punctuation_test.cpp
   Okurigana_test.cpp
   OkuriganaConversion_test.cpp
   UserDictionary_test.cpp
@@ -21,6 +22,7 @@ set(TEST_SOURCES
   MozcDataBin_test.cpp
   ConversionSession_test.cpp
   SegmentedConverter_test.cpp
+  SegmentedConverterPathChoice_test.cpp
   SegmentRealData_test.cpp
   KeyDispatchSegment_test.cpp
   RomajiAdvance_test.cpp
@@ -30,7 +32,7 @@ set(TEST_SOURCES
   Suggester_test.cpp
   SuggesterRealData_test.cpp
   KeyDispatchSymbol_test.cpp
-  DataPath_test.cpp
+  RenameKanade_test.cpp
   AndroidBuild_test.cpp
   CandidatePager_test.cpp
   KanadeSession_test.cpp
@@ -40,14 +42,14 @@ set(TEST_SOURCES
 
 set(CMAKE_CXX_FLAGS "--coverage")
 
-# テストの実行ファイルを作る
+# Create the test executable
 add_executable(runTests ${TEST_SOURCES})
 
-# 実行ファイルにソースを足す
-target_sources(runTests PRIVATE ../src/Dictionary.cpp ../src/ConversionEngine.cpp ../src/LearningStore.cpp ../src/RomajiConverter.cpp ../src/KeyDispatch.cpp ../src/CandidateBuilder.cpp ../src/Okurigana.cpp ../src/MozcData.cpp ../src/MozcDataBin.cpp ../src/SentenceConverter.cpp ../src/BoundaryRules.cpp ../src/ConversionSession.cpp ../src/SegmentedConverter.cpp ../src/Composition.cpp ../src/Suggester.cpp ../src/CandidatePager.cpp ../src/KanadeSession.cpp)
+# Add the sources to the executable
+target_sources(runTests PRIVATE ../src/Dictionary.cpp ../src/ConversionEngine.cpp ../src/LearningStore.cpp ../src/RomajiConverter.cpp ../src/KeyDispatch.cpp ../src/CandidateBuilder.cpp ../src/Punctuation.cpp ../src/Okurigana.cpp ../src/MozcData.cpp ../src/MozcDataBin.cpp ../src/SentenceConverter.cpp ../src/BoundaryRules.cpp ../src/ConversionSession.cpp ../src/SegmentedConverter.cpp ../src/Composition.cpp ../src/Suggester.cpp ../src/CandidatePager.cpp ../src/KanadeSession.cpp)
 
-# GTest を探す
+# Find Gtest package
 find_package(GTest REQUIRED)
 
-# テストの実行ファイルに GTest と pthread をリンクする
+# Link the test executable with GTest and pthread libraries
 target_link_libraries(runTests GTest::GTest GTest::Main pthread)

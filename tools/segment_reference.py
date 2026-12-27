@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""文の変換(文節ごとの選び直し)の参照実装。
+"""文の変換(2段目: 文節ごとの選び直し)の参照実装。
+設計書: Vault の 22_設計書/ime-project-segment.md(3.3、4.1、4.3、5.)
 
 - 2つの .def(segmenter.def、boundary.def)を、Mozc のツール(src/converter/gen_segmenter_code.py、
   src/converter/gen_boundary_data.py。固定コミット 1527a4cd…)の規則のとおりに読む。Python の re を使う。
   segmenter.def の「番号の範囲」の作り方(GetRange)も、そのまま移す。special_pos.def が置き場所に無いときは、
   固定コミットの3件(特殊,郵便番号 / 特殊,短縮よみ / 特殊,サジェストのみ)を使う。
-- 最良の1経路(sentence_reference.analyze)を、segmenter.def の規則で、
-  文節に切る(CutSegments)。
-- C++ の BoundaryRules は、ここが出す境界表と罰則の配列のダイジェストと、1つも違わないこと。
+- 最良の1経路(sentence_reference.analyze。1段目の参照実装に、2段目で足した)を、segmenter.def の規則で、
+  文節に切る(設計書 4.3 の CutSegments)。
+- C++ の BoundaryRules は、ここが出す境界表と罰則の配列のダイジェストと、1つも違わないこと(設計書 5.)。
 
 使い方(DATA_DIR は、14ファイルを置いたディレクトリ):
   python3 -I tools/segment_reference.py DATA_DIR --check       # 規則の読み方の確認(範囲の作り方 = 正規表現、文法、件数)
   python3 -I tools/segment_reference.py DATA_DIR --digests     # 境界表・罰則の配列のダイジェスト
-  python3 -I tools/segment_reference.py DATA_DIR --sentence むぎちゃがすいたい
+  python3 -I tools/segment_reference.py DATA_DIR --sentence おっぱいがすいたい
   python3 -I tools/segment_reference.py DATA_DIR --gate OUT [--extra FILE]    # 18文(+ FILE の読み)の切れ方を、読める形で
-  python3 -I tools/segment_reference.py DATA_DIR --golden OUT [--extra FILE]  # 期待値ファイルの形
+  python3 -I tools/segment_reference.py DATA_DIR --golden OUT [--extra FILE]  # 期待値ファイル(設計書 5.)の形
 オプション: --tp N(既定 -1000)
 """
 import argparse
@@ -66,11 +67,11 @@ def load_special_pos(data_dir):
 
 
 # ---------------------------------------------------------------------------
-# パターンの文法
+# パターンの文法(設計書 3.3)
 # ---------------------------------------------------------------------------
 
 def validate_pattern(pattern):
-    """パターンの文法に合わなければ、その理由。合えば None。"""
+    """設計書 3.3 の文法に合わなければ、その理由。合えば None。"""
     body = pattern
     if body.startswith("^"):
         body = body[1:]
@@ -268,7 +269,7 @@ class Rules:
             return True
         return bool((self.true_bits[rid] >> lid) & 1)
 
-    # ---- ダイジェスト ----
+    # ---- ダイジェスト(設計書 5.)----
     def matrix_digest(self):
         """FNV-1a 64ビット。rid が外側、lid が内側の順で、1マス1バイト(0 か 1)。"""
         table = bytes.maketrans(b"01", b"\x00\x01")
@@ -291,7 +292,7 @@ class Rules:
 
 
 # ---------------------------------------------------------------------------
-# 文節に切る(CutSegments)
+# 文節に切る(設計書 4.3 の CutSegments)
 # ---------------------------------------------------------------------------
 
 def cut_segments(reading, tokens, is_boundary):
@@ -349,7 +350,7 @@ def check(rules):
     print(f"boundary.def の、どの品詞にも当たらない規則: {len(unused)}")
     costs = [c for _, c, _ in rules.prefix_rules + rules.suffix_rules]
     print(f"boundary.def のコスト: {min(costs)} 〜 {max(costs)}")
-    print("文法に合わないパターン: 0(合わなければ、読み込みの時点で失敗している)")
+    print("文法(設計書 3.3)に合わないパターン: 0(合わなければ、読み込みの時点で失敗している)")
 
 
 def read_lines(path):
@@ -393,7 +394,7 @@ def main():
               f"FNV-1a 64 = {rules.penalty_digest():016x}")
 
     def segments_of(reading):
-        tokens = sr.analyze(data, reading, args.tp)
+        tokens = sr.analyze(data, reading, args.tp, rules.prefix, rules.suffix)
         return tokens, cut_segments(reading, tokens, rules.is_boundary)
 
     if args.sentence:

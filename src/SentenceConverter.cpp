@@ -100,7 +100,7 @@ MozcSentenceConverter::MozcSentenceConverter(const MozcData& data,
     : data_(data), dictionary_(dictionary), options_(options) {}
 
 // 格子を作って、ビタビで上位 K 件の経路を出す。Convert と Analyze は、この1つを通るので、
-// 同じ比較・同じ K・同じ枝刈りになる。
+// 同じ比較(I5)・同じ K・同じ枝刈りになる(設計書 4.2 の I2)。
 template <typename Visit>
 void MozcSentenceConverter::VisitPaths(const std::string& reading, Visit visit) const {
     if (reading.empty()) {
@@ -237,7 +237,7 @@ std::vector<std::string> MozcSentenceConverter::Convert(const std::string& readi
 }
 
 std::vector<AnalyzedToken> MozcSentenceConverter::Analyze(const std::string& reading) const {
-    // 直前の1回の Analyze と同じ読みなら、格子を作り直さない。
+    // 直前の1回の Analyze と同じ読みなら、格子を作り直さない(設計書 3.3)。
     if (cacheValid_ && cachedReading_ == reading) {
         return cachedTokens_;
     }
@@ -260,8 +260,20 @@ std::vector<AnalyzedToken> MozcSentenceConverter::Analyze(const std::string& rea
     return tokens;
 }
 
+std::vector<AnalyzedPath> MozcSentenceConverter::AnalyzePaths(
+    const std::string& reading) const {
+    std::vector<AnalyzedPath> result;
+    VisitPaths(reading, [&result](const std::string& text,
+                                  const std::vector<AnalyzedToken>& tokens) {
+        if (!text.empty()) {
+            result.push_back(AnalyzedPath{text, tokens});
+        }
+    });
+    return result;
+}
+
 std::string MozcSentenceConverter::Conclusion(const std::string& reading) const {
-    // Analyze の語の表記をつなげた文字列。= Convert の1位。
+    // Analyze の語の表記をつなげた文字列。= Convert の1位(I2)。
     std::string text;
     for (const AnalyzedToken& token : Analyze(reading)) {
         text += token.surface;

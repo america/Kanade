@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""文の変換の参照実装。
+"""文の変換(1段目)の参照実装。設計書: Vault の 22_設計書/ime-project-sentence.md
 
 Mozc の辞書とつながり表だけを使う(SKK・個人用の辞書は使わない)。C++ の実装は、
 この実装と、同じ上位5件(文字列と順番)を出す。受け入れテスト用の期待値ファイルは、
 この実装が書き出す。
 
 使い方:
-  python3 -I tools/sentence_reference.py DATA_DIR --sentence むぎちゃがすいたい
+  python3 -I tools/sentence_reference.py DATA_DIR --sentence おっぱいがすいたい
   python3 -I tools/sentence_reference.py DATA_DIR --golden test/data/sentence_golden.tsv
   python3 -I tools/sentence_reference.py DATA_DIR --sweep      # 1語ごとの罰則 tp を変えた比較
-  python3 -I tools/sentence_reference.py DATA_DIR --analyze むぎちゃがすいたい   # 最良の1経路の語の並び
+  python3 -I tools/sentence_reference.py DATA_DIR --analyze おっぱいがすいたい   # 最良の1経路の語の並び(2段目)
 オプション: --tp N(既定 -1000)
 
-経路の順序の (語の数)(語ごとの組) の2項目は、
-同じ文字列・同じコストの経路の代表を決めるだけで、上位5件の文字列と順番は変わらない
+経路の順序は、2段目で、(語の数)(語ごとの組)の2項目を足した(設計書 ime-project-segment.md 4.2 の I5)。
+足した項目は、同じ文字列・同じコストの経路の代表を決めるだけで、上位5件の文字列と順番は、1段目と同じ
 (test/data/sentence_golden.tsv が、そのまま通る)。
 """
 import argparse
@@ -24,10 +24,10 @@ K = 5
 UNKNOWN_COST = 12000
 GENERAL_NOUN_PREFIX = "名詞,一般,*,*,*,*,*"
 
-# 18文: (読み, 正解)。期待値は手で決めた(Mozc 本体との照合はしていない)。
+# 18文: (読み, 正解)。期待値は設計担当が決めた(Mozc 本体との照合はしていない)。
 SENTENCES = [
-    ("むぎちゃがすいたい", "麦茶が吸いたい"),
-    ("むぎちゃがのみたい", "麦茶が飲みたい"),
+    ("おっぱいがすいたい", "おっぱいが吸いたい"),
+    ("おっぱいがのみたい", "おっぱいが飲みたい"),
     ("きょうはてんきがいい", "今日は天気がいい"),
     ("わたしはほんをよむ", "私は本を読む"),
     ("あしたはあめがふるでしょう", "明日は雨が降るでしょう"),
@@ -48,7 +48,7 @@ SENTENCES = [
 
 
 class Data:
-    """データを読み込む。"""
+    """設計書 4.1 の規則で読み込む。"""
 
     def __init__(self, directory):
         # 一般名詞の番号: id.def の先頭から見て、最初に見つかった行
@@ -95,10 +95,10 @@ class Data:
 # 経路 = (コスト, 文字列, 語の並び)。語 = (開始, 終了, 表記, 左の品詞番号, 右の品詞番号)。
 # 開始・終了は、読みの中の文字の位置(C++ のバイト位置と、大小の関係が同じ)。
 #
-# 経路の順序。上から順に比べて、最初に差が出た項目で小さい方が前:
+# 経路の順序(設計書 ime-project-segment.md 4.2 の I5)。上から順に比べて、最初に差が出た項目で小さい方が前:
 #   (1) 総コスト  (2) 表記をつなげた文字列の UTF-8 のバイト順(Python の str の比較と同じ)
 #   (3) 語の数(少ない方)  (4) 語を先頭から順に、(終了位置、表記のバイト数、左の品詞番号、右の品詞番号) の組
-# (3)(4) は、同じ表記・同じコストの経路の代表を決めるだけで、表記の列を変えない。
+# 1段目の順序は、(1)(2) だけだった。(3)(4) は、同じ表記・同じコストの経路の代表を決めるだけで、表記の列を変えない。
 def _detail_key(tokens):
     """順序の (3)(4)。"""
     return (len(tokens), tuple((t[1], len(t[2].encode("utf-8")), t[3], t[4]) for t in tokens))
@@ -116,7 +116,7 @@ def _better_same_text(a, b):
     return _detail_key(a[2]) < _detail_key(b[2])
 
 
-def search(data, reading, tp, k=K):
+def search(data, reading, tp, k=K, prefix_penalty=None, suffix_penalty=None):
     """上位 k 件の経路 (コスト, 文字列, 語の並び) を、順序の順に返す。"""
     n = len(reading)
     # ends[j][rid] = 読みの先頭 j 文字で終わる、右の品詞番号が rid の経路。順序の順に、上位 k 件。
@@ -132,12 +132,13 @@ def search(data, reading, tp, k=K):
         # 未知語: 辞書の語があるかどうかに関係なく、必ず足す
         nodes.append((i + 1, data.general_noun, data.general_noun, UNKNOWN_COST, reading[i]))
         for (j, lid, rid, cost, surface) in nodes:
+            pp = prefix_penalty[lid] if (i == 0 and prefix_penalty is not None and lid < len(prefix_penalty)) else 0
             best = {}  # 文字列 -> 経路(同じ文字列は、順序で前の方だけ)
             for prid, paths in ends[i].items():
                 c = data.conn(prid, lid)
                 for (pcost, ptext, ptokens) in paths:
                     text = ptext + surface
-                    path = (pcost + c + cost + tp, text, ptokens + ((i, j, surface, lid, rid),))
+                    path = (pcost + c + cost + pp + tp, text, ptokens + ((i, j, surface, lid, rid),))
                     old = best.get(text)
                     if old is None or _better_same_text(path, old):
                         best[text] = path
@@ -151,22 +152,23 @@ def search(data, reading, tp, k=K):
     final = {}
     for prid, paths in ends[n].items():
         c = data.conn(prid, 0)
+        sp = suffix_penalty[prid] if (suffix_penalty is not None and prid < len(suffix_penalty)) else 0
         for (pcost, ptext, ptokens) in paths:
-            path = (pcost + c, ptext, ptokens)
+            path = (pcost + c + sp, ptext, ptokens)
             old = final.get(ptext)
             if old is None or _better_same_text(path, old):
                 final[ptext] = path
     return sorted(final.values(), key=path_key)[:k]
 
 
-def nbest(data, reading, tp):
-    """上位 K 件の (文字列, コスト) を返す。経路の順序は、上の (1)〜(4)。表記の列は変わらない。"""
-    return [(p[1], p[0]) for p in search(data, reading, tp)]
+def nbest(data, reading, tp, prefix_penalty=None, suffix_penalty=None):
+    """上位 K 件の (文字列, コスト) を返す。経路の順序は、上の (1)〜(4)。表記の列は、1段目と同じ。"""
+    return [(p[1], p[0]) for p in search(data, reading, tp, prefix_penalty=prefix_penalty, suffix_penalty=suffix_penalty)]
 
 
-def analyze(data, reading, tp):
+def analyze(data, reading, tp, prefix_penalty=None, suffix_penalty=None):
     """最良の1経路の、語の並び [(開始, 終了, 表記, 左の品詞番号, 右の品詞番号)]。無ければ空。"""
-    paths = search(data, reading, tp)
+    paths = search(data, reading, tp, prefix_penalty=prefix_penalty, suffix_penalty=suffix_penalty)
     return list(paths[0][2]) if paths else []
 
 
@@ -180,19 +182,26 @@ def main():
     parser.add_argument("--analyze")
     args = parser.parse_args()
     data = Data(args.data_dir)
+    prefix_penalty = suffix_penalty = None
+    import os
+    if os.path.isfile(os.path.join(args.data_dir, "boundary.def")):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import segment_reference as segr
+        rules = segr.Rules(args.data_dir, data.n)
+        prefix_penalty, suffix_penalty = rules.prefix, rules.suffix
 
     if args.analyze:
-        for (begin, end, surface, lid, rid) in analyze(data, args.analyze, args.tp):
+        for (begin, end, surface, lid, rid) in analyze(data, args.analyze, args.tp, prefix_penalty, suffix_penalty):
             print(f"{begin}\t{end}\t{surface}\t{lid}\t{rid}")
 
     if args.sentence:
-        for text, cost in nbest(data, args.sentence, args.tp):
+        for text, cost in nbest(data, args.sentence, args.tp, prefix_penalty, suffix_penalty):
             print(f"{cost}\t{text}")
 
     if args.golden:
         with open(args.golden, "w", encoding="utf-8") as out:
             for reading, _ in SENTENCES:
-                texts = [t for t, _ in nbest(data, reading, args.tp)]
+                texts = [t for t, _ in nbest(data, reading, args.tp, prefix_penalty, suffix_penalty)]
                 out.write("\t".join([reading] + texts) + "\n")
         print(f"書き出し: {args.golden} ({len(SENTENCES)}行, tp={args.tp})")
 
@@ -200,7 +209,7 @@ def main():
         for tp in ([0, -500, -1000, -1500, -2500] if args.sweep else [args.tp]):
             first = top5 = 0
             for reading, expect in SENTENCES:
-                texts = [t for t, _ in nbest(data, reading, tp)]
+                texts = [t for t, _ in nbest(data, reading, tp, prefix_penalty, suffix_penalty)]
                 first += texts[0] == expect
                 top5 += expect in texts
             print(f"tp={tp}: 先頭が正解 {first}/{len(SENTENCES)}、上位5件に正解 {top5}/{len(SENTENCES)}")

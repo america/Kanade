@@ -80,9 +80,23 @@ std::vector<SegmentSpec> SegmentedConverter::Split(const std::string& reading) c
     }
     // 文節に分けない条件(2.1 の 2.)。このときは、読み全体が1文節(bestSurface は空)。
     if (analyzer_ != nullptr && rules_ != nullptr && engine_.UsesSentenceConversion(reading)) {
-        const std::vector<AnalyzedToken> tokens = analyzer_->Analyze(reading);
-        if (!tokens.empty()) {
-            return CutSegments(reading, tokens, *rules_);
+        const std::vector<AnalyzedPath> paths = analyzer_->AnalyzePaths(reading);
+        if (!paths.empty() && !paths.front().tokens.empty()) {
+            const std::vector<SegmentSpec> best =
+                CutSegments(reading, paths.front().tokens, *rules_);
+            if (paths.front().surface == reading && best.size() > 1) {
+                for (size_t i = 1; i < paths.size(); ++i) {
+                    if (paths[i].tokens.empty()) {
+                        continue;
+                    }
+                    const std::vector<SegmentSpec> candidate =
+                        CutSegments(reading, paths[i].tokens, *rules_);
+                    if (candidate.size() == 1) {
+                        return candidate;
+                    }
+                }
+            }
+            return best;
         }
     }
     return {SegmentSpec{reading, std::string()}};

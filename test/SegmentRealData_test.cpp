@@ -1,8 +1,9 @@
-// 文の変換の受け入れテスト: 本物の Mozc のデータでの照合。
+// 文の変換(2段目)の受け入れテスト: 本物の Mozc のデータでの照合(段1)。
+// 仕様は ~/Documents/Obsidian/LifeVault/22_設計書/ime-project-segment.md「5. 参照実装」「6.3」。
 //
-// 環境変数 KANADE_TEST_MOZC_DATA が指すディレクトリに、14ファイル(必須の12ファイルと、
+// 環境変数 KANADE_TEST_MOZC_DATA が指すディレクトリに、14ファイル(1段目の12ファイルと、
 // boundary.def・segmenter.def)があるときだけ走る(無ければ GTEST_SKIP())。アドオン本体の
-// KANADE_MOZC_DATA とは別の名前にしてある(Engine テストに本物のデータが入らないようにするため)。
+// KANADE_MOZC_DATA とは別の名前にしてある(L3 の既存テストに、本物のデータが入らないようにするため)。
 //   KANADE_TEST_MOZC_DATA=~/.local/share/kanade/mozc ./build/test/runTests
 //
 // 期待値は、参照実装(tools/segment_reference.py)が出した:
@@ -32,6 +33,7 @@
 #include "../include/RomajiConverter.h"
 #include "../include/SentenceAnalyzer.h"
 #include "../include/SentenceConverter.h"
+#include "TempDir.h"
 
 namespace {
 
@@ -194,7 +196,7 @@ TEST_F(RealSegmentTest, TheCutsMatchTheGoldenFileOfTheReferenceImplementation) {
         const std::vector<AnalyzedToken> tokens = sentence_->Analyze(reading);
         ASSERT_FALSE(tokens.empty());
 
-        // I1(読みを隙間なく覆う)と I2(表記をつなげた文字列 = Convert の1位)。
+        // 設計書 4.2 の I1(読みを隙間なく覆う)と I2(表記をつなげた文字列 = Convert の1位)。
         EXPECT_EQ(tokens.front().begin, 0u);
         EXPECT_EQ(tokens.back().end, reading.size());
         std::string joined;
@@ -218,12 +220,13 @@ TEST_F(RealSegmentTest, TheCutsMatchTheGoldenFileOfTheReferenceImplementation) {
         EXPECT_EQ(actual, expected);
         ++lines;
     }
-    // 18文 + 別の87文 + 句読点を含む5文。句読点を含む5文の切れ方は、本物の C++(Analyze + CutSegments)と
+    // 18文(1段目の期待値ファイルと同じ)+ 別の87文 + 句読点を含む5文(2026-11-24 に足した。
+    // 設計書 ime-project-chars.md 3.17)。句読点を含む5文の切れ方は、本物の C++(Analyze + CutSegments)と
     // 参照実装(tools/segment_reference.py)の、どちらでも測って、同じだった。
     EXPECT_EQ(lines, 110u);
 }
 
-TEST_F(RealSegmentTest, TheFirstEighteenGoldenLinesMatchSentenceGolden) {
+TEST_F(RealSegmentTest, TheFirstEighteenGoldenLinesAreTheSentencesOfStageOne) {
     std::ifstream segments(kGoldenPath);
     std::ifstream sentences(kSentenceGoldenPath);
     ASSERT_TRUE(segments.is_open()) << kGoldenPath;
@@ -286,7 +289,7 @@ TEST_F(RealSegmentTest, SplitPartitionsTheSentencesWithTheRealDictionary) {
         }
         EXPECT_EQ(readings, reading);
         if (engine.UsesSentenceConversion(reading)) {
-            // I2 が、辞書つきでも、Split を通して保たれる。
+            // 設計書 4.2 の I2 が、辞書つきでも、Split を通して保たれる。
             EXPECT_EQ(surfaces, sentence.Convert(reading).front());
         }
         ++count;
@@ -294,14 +297,106 @@ TEST_F(RealSegmentTest, SplitPartitionsTheSentencesWithTheRealDictionary) {
     EXPECT_EQ(count, 18u);
 }
 
-// 半角の数字・記号を含む読みは、文の変換の
-// 対象。文の変換(文節に切る)を使うのは、Convert の結論の先頭の1文字が、読みの1文字目と違うとき
+// 「はずして」: 最良経路は はず+し+て で、segmenter.def により はず|して に切れるが、
+// 上位の経路に 外し+て があり、これは1文節。分割は1文節のその経路を使い、表記は 外して。
+TEST_F(RealSegmentTest, HatsushiteIsOneSegmentAndGaishiteComesFirst) {
+    Dictionary dictionary(kRealDictionaryPath);
+    MozcSentenceConverter sentence(*data_, &dictionary);
+    ConversionEngine engine(dictionary, nullptr, &sentence);
+    RomajiConverter romaji;
+    SegmentedConverter converter(engine, nullptr, &sentence, data_->boundaryRules(), romaji);
+
+    const std::vector<SegmentSpec> segments = converter.Split("はずして");
+    ASSERT_EQ(segments.size(), 1u);
+    EXPECT_EQ(segments[0].reading, "はずして");
+    EXPECT_EQ(segments[0].bestSurface, "外して");
+
+    const std::vector<CandidateEntry> entries =
+        converter.Entries(segments[0].reading, segments[0].bestSurface);
+    ASSERT_FALSE(entries.empty());
+    EXPECT_EQ(entries.front().text, "外して");
+    EXPECT_TRUE(entries.front().learnable);
+    bool hasHiragana = false;
+    for (const CandidateEntry& entry : entries) {
+        if (entry.text == "はずして") {
+            hasHiragana = true;
+        }
+    }
+    EXPECT_TRUE(hasHiragana);
+}
+
+// Convert("はずして") の候補の列・順番は変えない(D5)。本物のデータでの参照実装の結果と同じ。
+TEST_F(RealSegmentTest, HatsushiteConvertOrderIsUnchanged) {
+    EXPECT_EQ(sentence_->Convert("はずして"),
+              (std::vector<std::string>{"はずして", "外して", "ハズして", "はずし手",
+                                        "外し手"}));
+}
+
+// 既存の110文の切れ方が、新しい Split の経路選択を通しても変わらないこと。
+// 文の変換の対象になる107文は、segment_golden.tsv の期待値と一致する。
+// 残りの3文(読みに漢字を含む1文と、Convert の結論が読みと同じで UsesSentenceConversion が
+// false になる2文)は、Split が従来どおり読み全体の1文節(bestSurface は空)に落とすことを確かめる。
+TEST_F(RealSegmentTest, SplitKeepsTheGoldenCutsForEligibleReadings) {
+    TempDir emptyDir;
+    emptyDir.WriteFile("skk.txt", "");
+    Dictionary dictionary(emptyDir.File("skk.txt"));
+    MozcSentenceConverter sentence(*data_, nullptr);
+    ConversionEngine engine(dictionary, nullptr, &sentence);
+    RomajiConverter romaji;
+    SegmentedConverter converter(engine, nullptr, &sentence, data_->boundaryRules(), romaji);
+
+    std::ifstream in(kGoldenPath);
+    ASSERT_TRUE(in.is_open()) << kGoldenPath;
+    std::string line;
+    size_t lines = 0;
+    size_t checked = 0;
+    size_t fallback = 0;
+    while (std::getline(in, line)) {
+        if (line.empty()) {
+            continue;
+        }
+        ++lines;
+        const std::vector<std::string> fields = SplitTabs(line);
+        ASSERT_GE(fields.size(), 3u) << line;
+        ASSERT_EQ(fields.size() % 2, 1u) << line;
+        const std::string reading = fields[0];
+        Segments expected;
+        for (size_t i = 1; i + 1 < fields.size(); i += 2) {
+            expected.emplace_back(fields[i], fields[i + 1]);
+        }
+        SCOPED_TRACE(reading);
+
+        const std::vector<SegmentSpec> segments = converter.Split(reading);
+        if (!engine.UsesSentenceConversion(reading)) {
+            ASSERT_EQ(segments.size(), 1u);
+            EXPECT_EQ(segments[0].reading, reading);
+            EXPECT_EQ(segments[0].bestSurface, "");
+            ++fallback;
+            continue;
+        }
+        Segments actual;
+        for (const SegmentSpec& segment : segments) {
+            actual.emplace_back(segment.reading, segment.bestSurface);
+        }
+        EXPECT_EQ(actual, expected);
+        ++checked;
+    }
+    EXPECT_EQ(lines, 110u);
+    EXPECT_EQ(checked, 107u);
+    EXPECT_EQ(fallback, 3u);
+}
+
+// 実装(ime-20261129。~/opencode-reports/spec-draft.md D8〜D9): 半角の数字・記号を含む読みは、文の変換の
+// 対象になった。文の変換(文節に切る)を使うのは、Convert の結論の先頭の1文字が、読みの1文字目と違うとき
 // だけ(実測: 1.5 は「1.5」、1,000 は「1,0zero0」で、先頭が同じ → 辞書1語の道。08 は「zero8」、
 // 100えん は「hundred園」で、違う → 文の変換)。本物のデータが無ければ、GTEST_SKIP()。
+//
 // 変換器は、SKK の辞書を格子に足す(アドオンと同じ組み立て)。結論の zero・hundred・twelve は、
 // SKK-JISYO.L の語(cost 8000)が最良経路に入った物。Mozc の語だけだと、08 は「08」、100えん は
 // 「100円」、12.34 は「12.34」で、先頭が同じになり、UsesSentenceConversion は false になる
-// (期待の true と合わない)。なので、SKK 込みの変換器で組み立てる。
+// (期待の true と合わない。設計書 7.1 の下の表)。なので、SKK 込みの変換器で組み立てる。
+// (2026-11-29 の点検の直し: 前のコメントの「判定が変わる」は、D9 の判定(先頭の比較)ではなく
+// UsesSentenceConversion の結果が変わる、の意味に直した。)
 TEST_F(RealSegmentTest, TheWholeConclusionDecidesTheSegments) {
     Dictionary dictionary(kRealDictionaryPath);
     MozcSentenceConverter sentence(*data_, &dictionary);
@@ -309,14 +404,14 @@ TEST_F(RealSegmentTest, TheWholeConclusionDecidesTheSegments) {
     RomajiConverter romaji;
     SegmentedConverter converter(engine, nullptr, &sentence, data_->boundaryRules(), romaji);
 
-    for (const char* reading : {"1.5", "1-2", "1,000", "-1", "1,234.5", "あー"}) {
+    for (const char* reading : {"1.5", "1-2", "1,000", "-1", "1,234.5", "あー", "08"}) {
         SCOPED_TRACE(reading);
         EXPECT_TRUE(ConversionEngine::IsEligibleReading(reading));
         EXPECT_FALSE(engine.UsesSentenceConversion(reading));
     }
-    for (const char* reading : {"08", "100えん", "かんじ(", "いち(1)", "12.34"}) {
+    for (const char* reading : {"100えん", "かんじ(", "いち(1)", "12.34"}) {
         SCOPED_TRACE(reading);
-        // 辞書に1語があると、文の変換は使わない。この5つは、辞書に1語が無い。
+        // 辞書に1語があると、文の変換は使わない(D9 より前の条件)。この5つは、辞書に1語が無い。
         EXPECT_TRUE(dictionary.Lookup(reading).empty());
         EXPECT_TRUE(engine.UsesSentenceConversion(reading));
     }
@@ -334,7 +429,9 @@ TEST_F(RealSegmentTest, TheWholeConclusionDecidesTheSegments) {
     EXPECT_TRUE(converter.Entries("1.5", "").empty());
     EXPECT_TRUE(converter.Entries("1,000", "").empty());
 
-    // かんじ( の切れ方を、C++ の格子で直接固定する(参照実装の実測は2文節)。
+    // かんじ( の切れ方を、C++ の格子で直接固定する(設計書 7.2。参照実装の実測は2文節)。
+    // (2026-11-29 の点検の直し: 前は、L3 の preedit と候補から2文節を推し量るだけで、
+    // Split の結果を直接確かめる項目が無かった。)
     const std::vector<SegmentSpec> kanji = converter.Split("かんじ(");
     ASSERT_EQ(kanji.size(), 2u);
     EXPECT_EQ(kanji[0].reading, "かんじ");
@@ -343,22 +440,24 @@ TEST_F(RealSegmentTest, TheWholeConclusionDecidesTheSegments) {
     EXPECT_EQ(kanji[1].bestSurface, "(");  // 文節の表記は半角(入力中の表示は全角の （)。
 }
 
-// 結論(Conclusion)は、Convert の1位と同じ文字列を返す(
-// include/SentenceConverter.h)。本物のデータ + SKK の辞書で、実測の値を直接固定する。
-// キャッシュ(直前の1回の Analyze)を入れても、Conclusion と Convert の1位が
+// 結論(Conclusion)は、Convert の1位と同じ文字列を返す(段2の設計書 4.2 の I2。
+// include/SentenceConverter.h:63-65)。本物のデータ + SKK の辞書で、7.1 の実測の値を直接固定する。
+// 設計書 3.3 のキャッシュ(直前の1回の Analyze)を入れても、Conclusion と Convert の1位が
 // ずれないことを、ここで確かめる。別の読みの Analyze・Convert を挟んでも、同じ読みの結論は同じ。
+// (2026-11-29 の点検の足し。7.1 の値は、リポジトリの外の probe で測った物だったので、
+// C++ の格子で同じ値が出ることを、リポジトリのテストで固定する。)
 TEST_F(RealSegmentTest, TheConclusionAgreesWithTheFirstSentenceCandidate) {
     Dictionary dictionary(kRealDictionaryPath);
     MozcSentenceConverter sentence(*data_, &dictionary);
 
-    // 実測の値(SKK 込みの1位の結論)。
+    // 7.1 の実測の値(SKK 込みの1位の結論)。
     EXPECT_EQ(sentence.Conclusion("1.5"), "1.5");
     EXPECT_EQ(sentence.Conclusion("1-2"), "1-2");
     EXPECT_EQ(sentence.Conclusion("1,000"), "1,0zero0");
     EXPECT_EQ(sentence.Conclusion("-1"), "-1");
     EXPECT_EQ(sentence.Conclusion("1,234.5"), "1,2three4.5");
     EXPECT_EQ(sentence.Conclusion("あー"), "あー");
-    EXPECT_EQ(sentence.Conclusion("08"), "zero8");
+    EXPECT_EQ(sentence.Conclusion("08"), "0eight");
     EXPECT_EQ(sentence.Conclusion("100えん"), "hundred園");
     EXPECT_EQ(sentence.Conclusion("かんじ("), "感じ(");
     EXPECT_EQ(sentence.Conclusion("いち(1)"), "1(1)");

@@ -1,6 +1,11 @@
-// Android アプリの Java 側の契約の受け入れテスト。
-// android/app/src/dev/kanade/ime/ の Java のソースを「テキストとして」読んで、決めた形のとおりかを
+// Android アプリの Java 側の契約(工程 01 設計)の受け入れテスト(L1)。
+// android/app/src/dev/kanade/ime/ の Java のソースを「テキストとして」読んで、この工程の設計どおりかを
 // 確かめる。実装をビルドしない(test/AndroidBuild_test.cpp と同じ方針)。
+// 仕様は ~/Documents/Obsidian/LifeVault/22_設計書/kanade-android-20261203-191614.md を参照。
+//
+// この段で足す検査が読む Java ファイル(KeyLayout.java・FlickGesture.java・Voicing.java・
+// InputRules.java)は、まだ無い(次の工程で作る)ので、それらの項目は「実行すると落ちる」。
+// 実装を作れば通る。実行して合格したとは書かない。
 //
 // 注意: 相対パスは、リポジトリの根をカレントディレクトリにして実行することを前提とする
 // (test/AndroidBuild_test.cpp と同じ。build.sh が ./build/test/runTests を根から呼ぶ)。
@@ -26,7 +31,7 @@ std::string ReadTextFile(const fs::path& path) {
 }
 
 // text のうち、from の直後から、その次に現れる to の直前までを返す。見つからなければ空。
-// メソッドの本文を、次のメソッド名までの範囲として取り出すのに使う。
+// メソッドの本文を、次のメソッド名までの範囲として取り出すのに使う(点検 C9)。
 std::string Between(const std::string& text, const std::string& from, const std::string& to) {
     const size_t start = text.find(from);
     if (start == std::string::npos) {
@@ -53,7 +58,7 @@ int CountOccurrences(const std::string& text, const std::string& needle) {
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// KanadeJni(登録される native メソッド。kanade_jni.cpp の契約)
+// KanadeJni(登録される 5 つの native メソッド。kanade_jni.cpp:459-470 の契約)
 // ---------------------------------------------------------------------------
 
 TEST(AndroidAppTest, KanadeJniSourceExists) {
@@ -64,16 +69,19 @@ TEST(AndroidAppTest, KanadeJniSourceExists) {
 TEST(AndroidAppTest, KanadeJniLoadsLibraryAndDeclaresNatives) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KanadeJni.java");
-    // FindClass されるパッケージとクラス(kanade_jni.cpp)。
+    // FindClass されるパッケージとクラス(kanade_jni.cpp:452)。
     EXPECT_NE(content.find("package dev.kanade.ime"), std::string::npos)
         << "パッケージ dev.kanade.ime がありません";
     // JNI_OnLoad は System.loadLibrary("kanade") のときに走る。
     EXPECT_NE(content.find("System.loadLibrary(\"kanade\")"), std::string::npos)
         << "System.loadLibrary(\"kanade\") がありません";
-    // native 宣言(名前と引数の型。シグネチャは kanade_jni.cpp)。
+    // 5 つの native 宣言(名前と引数の型。シグネチャは kanade_jni.cpp:459-470)。
     EXPECT_NE(content.find("public static native boolean nativeInitialize(String dictionaryPath, String userDataDir, String mozcDataDir)"),
               std::string::npos)
         << "nativeInitialize の宣言(3 つの String 引数)がありません";
+    EXPECT_NE(content.find("public static native String[] nativeConvert(String reading)"),
+              std::string::npos)
+        << "nativeConvert の宣言(String[] を返す)がありません";
     EXPECT_NE(content.find("public static native void nativeReset()"), std::string::npos)
         << "nativeReset の宣言がありません";
     EXPECT_NE(content.find("public static native void nativeSetSensitive(boolean sensitive)"),
@@ -82,14 +90,14 @@ TEST(AndroidAppTest, KanadeJniLoadsLibraryAndDeclaresNatives) {
     EXPECT_NE(content.find("public static native KanadeOutput nativeProcessKey(int keyKind, String text, int digit, boolean keypad)"),
               std::string::npos)
         << "nativeProcessKey の宣言(KanadeOutput を返す)がありません";
-    // サジェストのタップで確定する native。シグネチャは kanade_jni.cpp の RegisterNatives。
+    // サジェストのタップで確定する新しい native(工程 01)。シグネチャは kanade_jni.cpp の RegisterNatives。
     EXPECT_NE(content.find("public static native KanadeOutput nativeSelectSuggestion(int index)"),
               std::string::npos)
         << "nativeSelectSuggestion の宣言(int 引数、KanadeOutput を返す)がありません";
 }
 
 // ---------------------------------------------------------------------------
-// KanadeOutput(NewKanadeOutput が書く項目。kanade_jni.cpp の契約)
+// KanadeOutput(NewKanadeOutput が書く 10 項目。kanade_jni.cpp:360-369 の契約)
 // ---------------------------------------------------------------------------
 
 TEST(AndroidAppTest, KanadeOutputSourceExists) {
@@ -102,7 +110,7 @@ TEST(AndroidAppTest, KanadeOutputDeclaresTheElevenFields) {
         ReadTextFile("android/app/src/dev/kanade/ime/KanadeOutput.java");
     EXPECT_NE(content.find("package dev.kanade.ime"), std::string::npos)
         << "パッケージ dev.kanade.ime がありません";
-    // 名前と型の組(GetFieldID が null だと黙って書かれないので、欠けると実行時に欠ける)。
+    // 11 項目(工程 01 で suggestions を足した)。名前と型の組(GetFieldID が null だと黙って書かれないので、欠けると実行時に欠ける)。
     EXPECT_NE(content.find("public boolean consumed;"), std::string::npos)
         << "consumed(boolean) がありません";
     EXPECT_NE(content.find("public String committed;"), std::string::npos)
@@ -146,7 +154,7 @@ TEST(AndroidAppTest, InstallerUsesNoAndroidApi) {
         << "DictionaryInstaller.java が android.* を import しています(PC の Java でテストできません)";
     EXPECT_NE(content.find("install("), std::string::npos)
         << "install メソッドがありません";
-    // rename は Files.move を使い、ATOMIC_MOVE は使わない(対応しない FS で落ちるため)。
+    // rename は Files.move を使い、ATOMIC_MOVE は使わない(対応しない FS で落ちるため。設計 D10)。
     EXPECT_NE(content.find("Files.move"), std::string::npos)
         << "Files.move(rename)がありません";
     EXPECT_EQ(content.find("ATOMIC_MOVE"), std::string::npos)
@@ -165,6 +173,11 @@ TEST(AndroidAppTest, KanadeImeShowsFlickKeyboardAfterLoad) {
         << "onCreate(別スレッドでの初期化の起点)がありません(onCreateInputView と区別するため void onCreate( を見る)";
     EXPECT_NE(content.find("nativeInitialize"), std::string::npos)
         << "nativeInitialize の呼び出し(初期化の配線)がありません";
+    // 確認用の「変換」ボタン(nativeConvert)は無くなる。
+    EXPECT_EQ(content.find("nativeConvert"), std::string::npos)
+        << "nativeConvert の呼び出しが残っています(確認用ボタンは無くす)";
+    EXPECT_EQ(content.find("きょうはいいてんきですね"), std::string::npos)
+        << "確認用の読み「きょうはいいてんきですね」が残っています";
     // キーの画面: nativeProcessKey を呼び、結果を setComposingText / commitText で反映する。
     EXPECT_NE(content.find("nativeProcessKey"), std::string::npos)
         << "nativeProcessKey の呼び出し(キーの処理)がありません";
@@ -177,7 +190,7 @@ TEST(AndroidAppTest, KanadeImeShowsFlickKeyboardAfterLoad) {
         << "nativeReset の呼び出し(入力欄の切り替え)がありません";
     EXPECT_NE(content.find("nativeSetSensitive"), std::string::npos)
         << "nativeSetSensitive の呼び出し(パスワードの欄)がありません";
-    // 読み込み中と失敗の表示。
+    // 読み込み中・失敗の表示は今のまま。
     EXPECT_NE(content.find("辞書を読み込み中"), std::string::npos)
         << "読み込み中の表示「辞書を読み込み中」がありません";
     EXPECT_NE(content.find("辞書を読み込めない"), std::string::npos)
@@ -226,7 +239,7 @@ TEST(AndroidAppTest, KanadeImeShowsFlickKeyboardAfterLoad) {
 TEST(AndroidAppTest, KanadeImeDoesNotLogTypedText) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KanadeIme.java");
-    // 打った文字を logcat に出さない。Log を含む行に、打った文字
+    // 打った文字を logcat に出さない(指示)。Log を含む行に、打った文字
     // (preedit・committed・segments・candidates)が無いこと。
     std::istringstream lines(content);
     std::string line;
@@ -249,7 +262,7 @@ TEST(AndroidAppTest, KanadeImeUnderlinesTheComposingText) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KanadeIme.java");
     // 打ちかけの下線(SpannableString に UnderlineSpan を実際に作って掛ける)。
-    // import だけでは通らないよう、new UnderlineSpan を見る。
+    // import だけでは通らないよう、new UnderlineSpan を見る(点検 2.3)。
     EXPECT_NE(content.find("new UnderlineSpan"), std::string::npos)
         << "new UnderlineSpan(打ちかけの下線)がありません";
 }
@@ -263,16 +276,16 @@ TEST(AndroidAppTest, KanadeImeShowsAFlickPreviewWhileHolding) {
     EXPECT_NE(content.find("flickPreview"), std::string::npos)
         << "flickPreview(フリックのプレビュー)がありません";
     // root を FrameLayout にし、ACTION_DOWN で出し(showFlickPreview)、
-    // ACTION_UP・ACTION_CANCEL で消す(hideFlickPreview)。
+    // ACTION_UP・ACTION_CANCEL で消す(hideFlickPreview)(点検 2.2)。
     EXPECT_NE(content.find("FrameLayout"), std::string::npos)
         << "FrameLayout(プレビューを重ねる root)がありません";
     EXPECT_NE(content.find("showFlickPreview"), std::string::npos)
         << "showFlickPreview(プレビューを出す)がありません";
     EXPECT_NE(content.find("hideFlickPreview"), std::string::npos)
         << "hideFlickPreview(プレビューを消す)がありません";
-    // 大きさは PreviewMetrics の値を使う(一番上の段で欠けないことは FlickHarness が確かめる)。
+    // 大きさは PreviewMetrics とミニバーの高さを使う。
     for (const char* name : {"PreviewMetrics.KEY_HEIGHT_DP", "PreviewMetrics.CELL_DP",
-                             "PreviewMetrics.TOP_SPACE_DP"}) {
+                             "MINI_BAR_HEIGHT_DP"}) {
         EXPECT_NE(content.find(name), std::string::npos) << name << " を使っていません";
     }
 }
@@ -280,18 +293,12 @@ TEST(AndroidAppTest, KanadeImeShowsAFlickPreviewWhileHolding) {
 TEST(AndroidAppTest, KanadeImeAppliesOpaqueBackgroundAndTextColors) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KanadeIme.java");
-    // キーボード全体の背景と文字色を、KeyColors の不透明な定数で明示する。
-    // setBackgroundColor / setTextColor が「KeyColors. の値で」呼ばれること(名前だけでは、
-    // 候補のボタンだけに setBackgroundColor があっても通ってしまう)。
-    EXPECT_NE(content.find("setBackgroundColor(KeyColors."), std::string::npos)
-        << "setBackgroundColor(KeyColors.…)(背景を KeyColors で付ける)がありません";
+    // キーボード全体の背景と文字色を、SkinTheme と KeyColors の不透明な定数で明示する。
+    EXPECT_NE(content.find("SkinTheme.of("), std::string::npos)
+        << "SkinTheme.of(…)(テーマの取得)がありません";
     EXPECT_NE(content.find("setTextColor(KeyColors."), std::string::npos)
         << "setTextColor(KeyColors.…)(文字色を KeyColors で付ける)がありません";
-    // 各定数を、対応する場所(root・キー・候補・位置・プレビュー)で参照すること。
-    for (const char* name : {"KEYBOARD_BACKGROUND", "KEY_BACKGROUND", "KEY_BACKGROUND_PRESSED",
-                             "KEY_TEXT", "CANDIDATE_BACKGROUND", "CANDIDATE_SELECTED_BACKGROUND",
-                             "CANDIDATE_TEXT", "CANDIDATE_SELECTED_TEXT", "POSITION_TEXT",
-                             "CURSOR", "FOCUSED_SEGMENT", "PREVIEW_BACKGROUND", "PREVIEW_TEXT"}) {
+    for (const char* name : {"CURSOR", "FOCUSED_SEGMENT", "PREVIEW_TEXT"}) {
         EXPECT_NE(content.find(std::string("KeyColors.") + name), std::string::npos)
             << "KeyColors." << name << " を使っていません";
     }
@@ -306,7 +313,7 @@ TEST(AndroidAppTest, KanadeImeRepeatsDeleteAndArrowsWhileHeld) {
     EXPECT_NE(content.find("KeyRepeat."), std::string::npos)
         << "KeyRepeat(繰り返しの間隔)を使っていません";
     // 繰り返すのは削除・←・→ の 3 キーだけ(isRepeatKey)。ACTION_DOWN で始め(startRepeat)、
-    // ACTION_UP・ACTION_CANCEL で止める(stopRepeat)。この 3 つの名前があること。
+    // ACTION_UP・ACTION_CANCEL で止める(stopRepeat)。この 3 つの名前があること(点検 2.5)。
     EXPECT_NE(content.find("isRepeatKey"), std::string::npos)
         << "isRepeatKey(繰り返すキーの判定)がありません";
     EXPECT_NE(content.find("startRepeat"), std::string::npos)
@@ -367,7 +374,8 @@ TEST(AndroidAppTest, KeyLayoutYandRaRowsFollowTheGridOrder) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KeyLayout.java");
     // KEYS の並びが、画面の配置(GRID の 3 行目 = ま・や・ら)に合うこと。
-    // 順が逆だと、画面に書いた文字と、タップで出る文字が入れ替わる。
+    // 前の段では KEYS が ら行→や行 の順で、画面の (2 行目, 2 列目) と (2 行目, 3 列目) の
+    // 「書いた文字」と「タップで出る文字」が入れ替わっていた。や行を先にする。
     const std::string ya = "{\"や\", \"「\", \"ゆ\", \"」\", \"よ\"}";
     const std::string ra = "{\"ら\", \"り\", \"る\", \"れ\", \"ろ\"}";
     const size_t yaPos = content.find(ya);
@@ -564,9 +572,9 @@ TEST(AndroidAppTest, KeyKindConstantsMatchKeyDispatchOrder) {
 }
 
 // ---------------------------------------------------------------------------
-// 英字の入力。かなと英字の表・配置と、大文字と小文字の切り替えは、
+// 英字の入力(工程 01 設計)。かなと英字の表・配置と、大文字と小文字の切り替えは、
 // Android の API を使わないクラス(KeyLayout・LetterCase)に置いて PC の Java でテストする。
-// ここでは Java のソースをテキストとして読んで、決めた形かを確かめる。
+// ここ(L1)では Java のソースをテキストとして読んで、設計どおりかを確かめる。
 // ---------------------------------------------------------------------------
 
 TEST(AndroidAppTest, LetterCaseSourceExistsAndUsesNoAndroidApi) {
@@ -624,21 +632,19 @@ TEST(AndroidAppTest, KanadeImeCommitsEnglishAndTogglesCase) {
         << "KeyLayout.EN(英字のモード)を使っていません";
     EXPECT_NE(content.find("KeyLayout.KANA"), std::string::npos)
         << "KeyLayout.KANA(かなのモード)を使っていません";
-    // 大文字と小文字の切り替え(a⇄A)。直前の 1 文字を読んで差し替える。
-    EXPECT_NE(content.find("getTextBeforeCursor"), std::string::npos)
-        << "getTextBeforeCursor(直前の 1 文字を読む)がありません";
-    EXPECT_NE(content.find("getSelectedText"), std::string::npos)
-        << "getSelectedText(範囲の選択の判定)がありません";
-    EXPECT_NE(content.find("deleteSurroundingText"), std::string::npos)
-        << "deleteSurroundingText(直前の 1 文字の削除)がありません";
+    // 大文字と小文字の切り替え(a⇄A)。未確定英字バッファの末尾 1 文字を切り替える。
+    EXPECT_NE(content.find("enComposing"), std::string::npos)
+        << "enComposing(英字未確定バッファ)がありません";
     EXPECT_NE(content.find("LetterCase.toggleChar"), std::string::npos)
         << "LetterCase.toggleChar(大小の切り替え)を使っていません";
     // 英字のモードの機能キーは、ラベルでなく位置で決める(「space」が Enter にならないよう)。
-    // 位置で決める KeyLayout.functionKeyKind を使う。
+    // 位置で決める KeyLayout.functionKeyKind を使い、ラベル渡しの古い形は残さない(点検 2.12・3.8)。
     EXPECT_NE(content.find("KeyLayout.functionKeyKind"), std::string::npos)
         << "KeyLayout.functionKeyKind(位置で決める機能キーの種類)を使っていません";
+    EXPECT_EQ(content.find("functionKeyKind(String label)"), std::string::npos)
+        << "ラベル渡しの古い functionKeyKind(String label) が残っています(位置で決める形に置き換える)";
     // 切り替えキー(3,0)と a⇄A(3,1)の配線。機能キー・「小」より先に判定して、
-    // それぞれ onModeSwitchKey・onCaseToggle に送る。
+    // それぞれ onModeSwitchKey・onCaseToggle に送る(点検 1.5・3.5・3.8)。
     EXPECT_NE(content.find("isModeSwitchKey"), std::string::npos)
         << "isModeSwitchKey(切り替えキーの判定)を使っていません";
     EXPECT_NE(content.find("onModeSwitchKey"), std::string::npos)
@@ -647,7 +653,7 @@ TEST(AndroidAppTest, KanadeImeCommitsEnglishAndTogglesCase) {
         << "isCaseKey(a⇄A の位置の判定)を使っていません";
     EXPECT_NE(content.find("onCaseToggle"), std::string::npos)
         << "onCaseToggle(a⇄A の処理)がありません";
-    // かなのモードの「小」は濁点のキー(英字とは別)。
+    // かなのモードの「小」(濁点)をそのまま保つ(英字の段で変えない。点検 2.13・3.9)。
     EXPECT_NE(content.find("onVoicingKey"), std::string::npos)
         << "onVoicingKey(かなの「小」の濁点)がありません";
     EXPECT_NE(content.find("Voicing.nextCharBeforeCursor"), std::string::npos)
@@ -655,15 +661,15 @@ TEST(AndroidAppTest, KanadeImeCommitsEnglishAndTogglesCase) {
 }
 
 // ---------------------------------------------------------------------------
-// 数字と記号の入力。かな・英字・数字の 3 モードと、数字と記号の表・配置。
+// 数字と記号の入力(工程 01 設計)。かな・英字・数字の 3 モードと、数字と記号の表・配置。
 // 表は Android の API を使わないクラス(KeyLayout)に置いて PC の Java でテストする。
-// ここでは Java のソースをテキストとして読んで、決めた形かを確かめる。
+// ここ(L1)では Java のソースをテキストとして読んで、設計どおりかを確かめる。
 // ---------------------------------------------------------------------------
 
 TEST(AndroidAppTest, KeyLayoutHasNumberTableAndMode) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KeyLayout.java");
-    // 数字のモードの定数(かな 0、英字 1 に続く 2)。
+    // 数字のモードの定数。かな・英字の 0/1 は変えず、2 を足す。
     EXPECT_NE(content.find("NUM = 2"), std::string::npos)
         << "NUM = 2(数字のモードの定数)がありません";
     // 数字と記号の表と、数字のモードの画面。
@@ -691,7 +697,7 @@ TEST(AndroidAppTest, KeyLayoutHasNumberTableAndMode) {
     // 切り替えキーの表示。かな・英字では「123」(押すと数字へ)。
     EXPECT_NE(content.find("\"123\""), std::string::npos)
         << "切り替えキーの表示「123」(かな・英字で数字へ)がありません";
-    // 数字の切り替えキーの位置(左の列の上から 3 番目 = 3 行目の左端)。
+    // 数字の切り替えキーの位置(左の列の上から 3 番目 = 3 行目 0 列)。
     EXPECT_NE(content.find("isNumberSwitchKey"), std::string::npos)
         << "isNumberSwitchKey(数字の切り替えキーの位置)がありません";
 }
@@ -702,7 +708,7 @@ TEST(AndroidAppTest, KanadeImeCommitsNumbersAndSymbols) {
     // 数字のモードを KeyLayout の定数で使い分ける。
     EXPECT_NE(content.find("KeyLayout.NUM"), std::string::npos)
         << "KeyLayout.NUM(数字のモード)を使っていません";
-    // 数字の切り替えキー(3 行目の左端)の判定と処理。
+    // 数字の切り替えキー(3 行目 0 列)の判定と処理。
     EXPECT_NE(content.find("isNumberSwitchKey"), std::string::npos)
         << "isNumberSwitchKey(数字の切り替えキーの判定)を使っていません";
     EXPECT_NE(content.find("onNumberSwitchKey"), std::string::npos)
@@ -711,19 +717,22 @@ TEST(AndroidAppTest, KanadeImeCommitsNumbersAndSymbols) {
     EXPECT_NE(content.find("confirmKanaBeforeSwitching"), std::string::npos)
         << "confirmKanaBeforeSwitching(切り替える前の確定)がありません";
     // 数字と記号も英字と同じ道(postToField → commitText)で、そのまま入力欄へ確定する
-    // (下線・変換・候補・学習は無い)。commitText は英字のテストで見ているが、数字のモードでも
-    // 同じ道を通ることを、ここでも見る。postToField は確定との順番を保つ同じ列の入口。
+    // (下線・変換・候補・学習は無い)。commitText は英字の段で既に見ているが、数字のモードでも
+    // 同じ道を通ることを、ここでも見る。postToField は確定との順番を保つ同じ列の入口(点検 [C])。
     EXPECT_NE(content.find("commitText"), std::string::npos)
         << "commitText(数字と記号の確定)がありません";
     EXPECT_NE(content.find("postToField"), std::string::npos)
         << "postToField(数字と記号を欄へ確定する道)がありません";
-    // 英字・数字・記号の確定の入口は commitDirect。
+    // 英字の commitEnglish を commitDirect に改称する(数字・記号も通すため)。改称し忘れると、
+    // 英字の commitEnglish が残ってしまう(点検 [D])。
     EXPECT_NE(content.find("commitDirect"), std::string::npos)
-        << "commitDirect(英字・数字・記号の確定)がありません";
-    // 空白も commitDirect を通る(半角 1 つ。英字・数字のモードとも)。
+        << "commitDirect(英字・数字・記号の確定。旧 commitEnglish)がありません";
+    EXPECT_EQ(content.find("commitEnglish"), std::string::npos)
+        << "commitEnglish が残っています(commitDirect に改称する)";
+    // 空白も commitDirect を通る(半角 1 つ。英字・数字のモードとも)(点検 [E])。
     EXPECT_NE(content.find("commitDirect(\" \")"), std::string::npos)
         << "commitDirect(\" \")(半角の空白の確定)がありません";
-    // 英字の大小の切り替え。
+    // かなと英字のモードの動きは変えない(英字の大小の切り替えも残る)。
     EXPECT_NE(content.find("onCaseToggle"), std::string::npos)
         << "onCaseToggle(英字の大小の切り替え)がありません";
 }
@@ -731,9 +740,9 @@ TEST(AndroidAppTest, KanadeImeCommitsNumbersAndSymbols) {
 TEST(AndroidAppTest, KanadeImeLeavesSmallKeyEmptyInNumberMode) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KanadeIme.java");
-    // 数字のモードの「小」の位置(4 行目の左から 2 番目)を空きにするため、fillKeyRows の「空き(ラベルが空)」の
+    // 数字のモードの「小」の位置(4 行 1 列)を空きにするため、fillKeyRows の「空き(ラベルが空)」の
     // 判定を isCaseKey より先に置く。順が逆だと、ラベルが空でも isCaseKey に掛かって
-    // 「英字でなければ濁点(onVoicingKey)」になり、数字のモードの「小」が濁点のキーになる。
+    // 「英字でなければ濁点(onVoicingKey)」になり、数字のモードの「小」が濁点のキーになる(点検 [B])。
     const size_t emptyPos = content.find("label.isEmpty()");
     const size_t casePos = content.find("KeyLayout.isCaseKey");
     ASSERT_NE(emptyPos, std::string::npos)
@@ -745,9 +754,9 @@ TEST(AndroidAppTest, KanadeImeLeavesSmallKeyEmptyInNumberMode) {
 }
 
 // ---------------------------------------------------------------------------
-// サジェスト・触覚・ナビゲーションバー・右下のキー・最初のモード。
+// サジェスト・触覚・ナビゲーションバー・右下のキー・最初のモード(工程 01 設計)。
 // 判定は Android の API を使わないクラス(EditorAction・NavigationAppearance・InputRules)に置き、
-// 実際の期待値は android/test/apk.sh の FlickHarness が確かめる。ここでは Java のソースを
+// 実際の期待値は android/test/apk.sh の FlickHarness が確かめる。ここ(L1)では Java のソースを
 // テキストとして読んで、配線と存在を確かめる。
 // ---------------------------------------------------------------------------
 
@@ -755,6 +764,7 @@ TEST(AndroidAppTest, KeyLayoutShowsTheVoicingKeyLabel) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KeyLayout.java");
     // かなの「小」キーの表示を「゛゜小」(濁点・半濁点・小文字を切り替えると分かる表示)にする。
+    // 動き(onVoicingKey)は変えない。
     EXPECT_NE(content.find("゛゜小"), std::string::npos)
         << "「小」キーの表示「゛゜小」がありません";
 }
@@ -808,11 +818,11 @@ TEST(AndroidAppTest, KanadeImeShowsSuggestionsAndCommitsOnTap) {
         << "onSuggestionTap(サジェストのタップ)がありません";
     EXPECT_NE(content.find("updateSuggestions"), std::string::npos)
         << "updateSuggestions(サジェストの帯の更新)がありません";
-    // タップで確定する native。
+    // タップで確定する新しい native。
     EXPECT_NE(content.find("nativeSelectSuggestion"), std::string::npos)
         << "nativeSelectSuggestion(タップで確定する)を呼んでいません";
     // 変換の候補の帯(candidatePanel)とサジェストの帯(suggestPanel)が同時に出ないよう、
-    // applyOutput が updateCandidates と updateSuggestions の両方を呼ぶ。
+    // applyOutput が updateCandidates と updateSuggestions の両方を呼ぶ(点検 C3)。
     const std::string apply = Between(content, "private void applyOutput", "private void updateCandidates");
     EXPECT_NE(apply.find("updateSuggestions"), std::string::npos)
         << "applyOutput が updateSuggestions を呼んでいません(2つの帯の排他)";
@@ -829,7 +839,7 @@ TEST(AndroidAppTest, KanadeImeGivesHapticFeedback) {
     EXPECT_NE(content.find("HapticFeedbackConstants.KEYBOARD_TAP"), std::string::npos)
         << "HapticFeedbackConstants.KEYBOARD_TAP がありません";
     // 文字のキー(makeCharacterButton の ACTION_DOWN)と、機能キーの両方に配線されていること。
-    // 1 か所だけ(たとえば onFunctionKey の中だけ)だと、文字のキーが振動しない。
+    // 1 か所だけ(たとえば onFunctionKey の中だけ)だと、文字のキーが振動しない(点検 C1)。
     EXPECT_GE(CountOccurrences(content, "performHapticFeedback"), 2)
         << "performHapticFeedback が 1 か所だけです(文字キーと機能キーの両方に必要)";
 }
@@ -873,7 +883,7 @@ TEST(AndroidAppTest, KanadeImeStartsInTheFieldMode) {
     EXPECT_NE(content.find("lastUserMode"), std::string::npos)
         << "lastUserMode(最後に自分で選んだモード)がありません";
     // 最初のモードと秘匿の判定は、onCreate で 1 回ではなく、onStartInput(欄が変わるたび)で
-    // 同じ attribute から求める。onStartInput の本文の範囲を見る。
+    // 同じ attribute から求める。onStartInput の本文の範囲を見る(点検 C9)。
     const std::string body = Between(content, "onStartInput", "onFinishInput");
     EXPECT_NE(body.find("InputRules.initialMode"), std::string::npos)
         << "onStartInput が InputRules.initialMode を呼んでいません";
@@ -889,12 +899,12 @@ TEST(AndroidAppTest, KanadeImeDoesNotSwapTheInputView) {
     const std::string content =
         ReadTextFile("android/app/src/dev/kanade/ime/KanadeIme.java");
     // 辞書の読み込み後に setInputView で画面を差し替えると、下の帯のインセットのリスナーが
-    // 再適用されず、キーが帯の下に潜る(Pixel 6)。差し替えず、同じ root の中で読み込み表示を
+    // 再適用されず、キーが帯の下に潜る(Pixel 6)。差し替えをやめ、同じ root の中で読み込み表示を
     // キー行に入れ替える。
     EXPECT_EQ(content.find("setInputView"), std::string::npos)
-        << "setInputView を使っています(画面を差し替えない)";
+        << "setInputView が残っています(差し替えをやめる)";
     // setInputView の不在だけでは足りない。onCreateInputView が最初から buildKeyboard() を
-    // 返し、読み込み中は buildKeyboard の中でキー行の場所に表示する。
+    // 返し、読み込み中は buildKeyboard の中でキー行の場所に表示する(点検 C7)。
     const size_t pos = content.find("onCreateInputView");
     if (pos != std::string::npos) {
         const std::string body = content.substr(pos, 150);

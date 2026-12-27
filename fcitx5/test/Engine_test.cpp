@@ -1892,6 +1892,75 @@ TEST_F(EngineSegmentTest, AWordInTheDictionaryIsOneSegment) {
     EXPECT_TRUE(LearningFileHasLine("かんじ\t漢字\t1"));
 }
 
+// 「はずして」は、文の変換の最良経路だけを見ると はず|して に切れるが、上位の経路に
+// 1文節の 外し+て がある。分割はその1文節を使い、候補は 外して が先頭。学習は
+// (はずして, 外して) で、分かれた文節としては記録しない。
+TEST_F(EngineSegmentTest, HatsushiteIsOneSegmentAndGaishiteIsTheDefault) {
+    TypeAndConvert("hazushite");
+    const std::vector<PreeditPart> parts = ClientPreedit();
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].text, "外して");
+    EXPECT_TRUE(parts[0].highlighted);
+    EXPECT_TRUE(parts[0].underlined);
+    const std::vector<PreeditPart> panel = PanelPreedit();
+    ASSERT_EQ(panel.size(), parts.size());
+    for (size_t i = 0; i < parts.size(); ++i) {
+        EXPECT_EQ(panel[i].text, parts[i].text) << i;
+        EXPECT_EQ(panel[i].highlighted, parts[i].highlighted) << i;
+        EXPECT_EQ(panel[i].underlined, parts[i].underlined) << i;
+    }
+    EXPECT_EQ(inputContext_->inputPanel().clientPreedit().cursor(), 0);
+    EXPECT_EQ(inputContext_->inputPanel().preedit().cursor(), 0);
+    EXPECT_EQ(SelectedCandidateText(), "外して");
+    const std::vector<std::string> texts = AllCandidateTexts();
+    ASSERT_FALSE(texts.empty());
+    EXPECT_EQ(texts.front(), "外して");
+    EXPECT_NE(std::find(texts.begin(), texts.end(), "はずして"), texts.end());
+
+    // 1文節なので、←→ は握られるだけで、文節を移動しない。preedit のカーソルも動かない。
+    EXPECT_TRUE(SendKey("Right"));
+    EXPECT_TRUE(SendKey("Left"));
+    EXPECT_EQ(PreeditTexts(), (std::vector<std::string>{"外して"}));
+    EXPECT_EQ(inputContext_->inputPanel().clientPreedit().cursor(), 0);
+    EXPECT_EQ(inputContext_->inputPanel().preedit().cursor(), 0);
+
+    PushCommitExpectation("外して");
+    EXPECT_TRUE(SendKey("Return"));
+    ASSERT_EQ(commits_.size(), 1u);
+    EXPECT_EQ(commits_[0], "外して");
+    EXPECT_TRUE(LearningFileHasLine("はずして\t外して\t1"));
+    EXPECT_FALSE(LearningFileHasReading("はず"));
+    EXPECT_FALSE(LearningFileHasReading("して"));
+}
+
+// この読みを1文節にした状態で、数字キー `1` が既定の候補をその場で確定する。
+TEST_F(EngineSegmentTest, HatsushiteDigitOneCommitsTheDefaultImmediately) {
+    TypeAndConvert("hazushite");
+    EXPECT_EQ(SelectedCandidateText(), "外して");
+    EXPECT_TRUE(SendKey("1"));
+    ASSERT_EQ(commits_.size(), 1u);
+    EXPECT_EQ(commits_[0], "外して");
+    EXPECT_FALSE(HasCandidates());
+    EXPECT_TRUE(LearningFileHasLine("はずして\t外して\t1"));
+    EXPECT_FALSE(LearningFileHasReading("はず"));
+    EXPECT_FALSE(LearningFileHasReading("して"));
+}
+
+// 別の候補を数字キーで選んで確定しても、1文節のまま (はずして, 選んだ表記) として学習する。
+TEST_F(EngineSegmentTest, HatsushiteChoosingAnotherCandidateLearnsTheWholeSegment) {
+    TypeAndConvert("hazushite");
+    const int index = IndexOfCandidate("はずして");
+    ASSERT_GT(index, 0);  // 先頭は 外して。はずして は別の候補。
+    ASSERT_LT(index, 9);  // 1ページ目の数字キーで選べる。
+    EXPECT_TRUE(SendKey(std::to_string(index + 1)));
+    ASSERT_EQ(commits_.size(), 1u);
+    EXPECT_EQ(commits_[0], "はずして");
+    EXPECT_FALSE(HasCandidates());
+    EXPECT_TRUE(LearningFileHasLine("はずして\tはずして\t1"));
+    EXPECT_FALSE(LearningFileHasReading("はず"));
+    EXPECT_FALSE(LearningFileHasReading("して"));
+}
+
 TEST_F(EngineSegmentTest, TheKatakanaOfAWordIsLastAndLearned) {
     TypeAndConvert("kanji");
     EXPECT_TRUE(SendKey("Up"));  // 先頭の前 = 最後の候補

@@ -16,6 +16,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <utility>
@@ -582,4 +584,89 @@ TEST_F(KanadeSessionTest, CommitHiraganaDoesNotOverrideConvertedCandidate) {
     const SessionOutput conv = Space();
     ASSERT_FALSE(conv.candidates.empty());
     EXPECT_EQ(conv.candidates[0], "猫");
+}
+
+// ---------------------------------------------------------------------------
+// 本物の Mozc データでの「はずして」: 共通層 KanadeSession も 1文節「外して」にする。
+// 環境変数 KANADE_TEST_MOZC_DATA が無ければ GTEST_SKIP()。
+// ---------------------------------------------------------------------------
+
+class KanadeSessionRealDataSegmentTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        const char* directory = std::getenv("KANADE_TEST_MOZC_DATA");
+        if (directory == nullptr || directory[0] == '\0') {
+            GTEST_SKIP() << "KANADE_TEST_MOZC_DATA is not set";
+        }
+        std::string error;
+        data_ = MozcData::Load(directory, &error);
+        ASSERT_NE(data_, nullptr) << error;
+        ASSERT_NE(data_->boundaryRules(), nullptr) << data_->boundaryRulesStatus();
+        dir_.WriteFile("skk.txt", kDefaultSkk);
+        dictionary_ = std::make_unique<Dictionary>(dir_.File("skk.txt"));
+        sentence_ = std::make_unique<MozcSentenceConverter>(*data_, dictionary_.get());
+        engine_ =
+            std::make_unique<ConversionEngine>(*dictionary_, &learning_, sentence_.get());
+        converter_ = std::make_unique<SegmentedConverter>(
+            *engine_, &learning_, static_cast<const SentenceAnalyzer*>(sentence_.get()),
+            data_->boundaryRules(), romaji_);
+        session_ = std::make_unique<KanadeSession>(
+            romaji_, *converter_, *dictionary_, &learning_, dir_.File("learning.tsv"));
+    }
+
+    SessionOutput Key(KeyKind kind, const std::string& text = "", int digit = -1,
+                      bool keypad = false) {
+        return session_->ProcessKey(KeyInput{kind, text, digit, keypad});
+    }
+    SessionOutput Space() { return Key(KeyKind::Space); }
+    SessionOutput Enter() { return Key(KeyKind::Enter); }
+    void TypeKana(const std::string& s) {
+        size_t i = 0;
+        while (i < s.size()) {
+            size_t len = 1;
+            const unsigned char c = static_cast<unsigned char>(s[i]);
+            if ((c & 0xE0) == 0xC0) {
+                len = 2;
+            } else if ((c & 0xF0) == 0xE0) {
+                len = 3;
+            } else if ((c & 0xF8) == 0xF0) {
+                len = 4;
+            }
+            Key(KeyKind::Letter, s.substr(i, len));
+            i += len;
+        }
+    }
+
+    TempDir dir_;
+    std::unique_ptr<MozcData> data_;
+    std::unique_ptr<Dictionary> dictionary_;
+    LearningStore learning_;
+    RomajiConverter romaji_;
+    std::unique_ptr<MozcSentenceConverter> sentence_;
+    std::unique_ptr<ConversionEngine> engine_;
+    std::unique_ptr<SegmentedConverter> converter_;
+    std::unique_ptr<KanadeSession> session_;
+};
+
+TEST_F(KanadeSessionRealDataSegmentTest, HatsushiteIsOneSegmentAndGaishiteIsTheDefault) {
+    TypeKana("はずして");
+    const SessionOutput converted = Space();
+    EXPECT_TRUE(converted.consumed);
+    ASSERT_EQ(converted.segments.size(), 1u);
+    EXPECT_EQ(converted.segments[0].text, "外して");
+    EXPECT_TRUE(converted.segments[0].focused);
+    EXPECT_EQ(converted.preedit, "外して");
+    EXPECT_EQ(converted.selectedIndex, 0);
+    ASSERT_FALSE(converted.candidates.empty());
+    EXPECT_EQ(converted.candidates.front(), "外して");
+    EXPECT_NE(std::find(converted.candidates.begin(), converted.candidates.end(), "はずして"),
+              converted.candidates.end());
+
+    const SessionOutput committed = Enter();
+    EXPECT_EQ(committed.committed, "外して");
+    EXPECT_EQ(committed.preedit, "");
+    EXPECT_FALSE(session_->showingCandidates());
+    EXPECT_EQ(learning_.Count("はずして", "外して"), 1u);
+    EXPECT_EQ(learning_.Count("はず", "はず"), 0u);
+    EXPECT_EQ(learning_.Count("して", "して"), 0u);
 }
